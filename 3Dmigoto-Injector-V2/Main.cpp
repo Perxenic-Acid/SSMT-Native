@@ -95,7 +95,13 @@ int wmain(
 		}
 	}
 
-	HANDLE instanceMutex = CreateMutexA(nullptr, FALSE, "Local\\3DMigotoLoader");
+	// 自动夹具只协调自己的注入器，不能占用或依赖用户正在运行的真实 Loader。
+#ifdef SSMT_INJECTOR_TEST_BUILD
+	constexpr auto instanceMutexName = "Local\\SSMTInjectorIntegrationFixture";
+#else
+	constexpr auto instanceMutexName = "Local\\3DMigotoLoader";
+#endif
+	HANDLE instanceMutex = CreateMutexA(nullptr, FALSE, instanceMutexName);
 	if (!instanceMutex)
 	{
 		events.emit_error("preflight", "loader_mutex_failed", "Failed to create loader mutex");

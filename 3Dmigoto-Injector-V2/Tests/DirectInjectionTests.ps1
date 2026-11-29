@@ -66,6 +66,21 @@ try {
         $process = Start-Hidden $loader $arguments $directory 'loader'
         Start-Sleep -Milliseconds 300
         Assert-True (-not $process.HasExited) "等待模式不应直接启动或完成；日志：$directory"
+        $readyDeadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $readyEvents = @(Get-Content -LiteralPath (Join-Path $directory 'loader.jsonl') -Encoding UTF8 | Where-Object { $_.Trim() } | ConvertFrom-Json)
+            if ($readyEvents.event -contains 'loader_ready') { break }
+            Start-Sleep -Milliseconds 25
+        } while ([DateTime]::UtcNow -lt $readyDeadline)
+        Assert-True ($readyEvents.event -contains 'loader_ready') '启动目标前必须明确报告就绪'
+        Assert-True ($readyEvents.event -notcontains 'launch_complete') '就绪不能伪装注入完成'
+        if ($mode -eq 'runtime') {
+            $duplicate = Start-Hidden $loader $arguments $directory 'duplicate'
+            Assert-True ($duplicate.WaitForExit(5000)) '重复注入器未退出'
+            $duplicateEvents = @(Get-Content -LiteralPath (Join-Path $directory 'duplicate.jsonl') -Encoding UTF8 | ConvertFrom-Json)
+            Assert-True ($duplicateEvents.code -contains 'loader_already_running') '未报告单实例冲突'
+            Assert-True ($duplicateEvents.event -notcontains 'loader_ready') '单实例冲突不能报告就绪'
+        }
         $marker = Join-Path $directory 'injected.txt'
         # 同名但路径不同的程序先出现，不能被误注入。
         if ($mode -eq 'runtime') {
@@ -126,18 +141,25 @@ try {
     Copy-Item -LiteralPath $TargetPath -Destination $target
     Copy-Item -LiteralPath $FixtureDllPath -Destination (Join-Path $directory 'version.dll')
     $baseIni = @('[Loader]', "target = $target", 'module = version.dll', 'delay = 1')
-    foreach ($failure in @('timeout', 'missing-extra', 'invalid-dll', 'invalid-option')) {
+    foreach ($failure in @('timeout', 'missing-extra', 'invalid-dll', 'invalid-option', 'missing-hook')) {
         $ini = $baseIni
         $arguments = '--machine-readable --inject-mode direct --wait-for-target --process-timeout 1'
         if ($failure -eq 'missing-extra') { $ini += 'inject_dlls = missing.dll' }
         if ($failure -eq 'invalid-option') { $arguments += ' --process-timeout 99999999999999999999' }
+        if ($failure -eq 'missing-hook') {
+            Copy-Item -LiteralPath $FixtureDllPath -Destination (Join-Path $directory 'version.dll') -Force
+            $arguments = '--machine-readable'
+        }
         if ($failure -eq 'invalid-dll') {
             [IO.File]::WriteAllText((Join-Path $directory 'version.dll'), 'invalid DLL')
             $game = Start-Hidden $target "`"$(Join-Path $directory 'invalid.txt')`" `"$(Join-Path $directory 'version.dll')`"" $directory 'target'
         }
         [IO.File]::WriteAllLines((Join-Path $directory 'd3dx.ini'), $ini, [Text.UTF8Encoding]::new($false))
         $process = Start-Hidden $loader $arguments $directory 'loader'
-        $null = Wait-Loader $process $false $directory
+        $failureEvents = Wait-Loader $process $false $directory
+        if ($failure -in @('missing-extra', 'invalid-option', 'missing-hook')) {
+            Assert-True ($failureEvents.event -notcontains 'loader_ready') '预检或 Hook 安装失败不能报告就绪'
+        }
         if ($failure -eq 'invalid-dll') {
             Assert-True (-not $game.HasExited) '加载失败不应结束外部游戏'
             $game.Kill()

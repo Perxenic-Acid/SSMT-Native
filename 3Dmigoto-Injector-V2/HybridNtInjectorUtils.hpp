@@ -130,6 +130,7 @@ private:
             printf("[Loader] Start the game through its OFFICIAL LAUNCHER with DirectX 11 enabled.\n");
         fflush(stdout);
         events.emit("waiting_for_target");
+        events.emit("loader_ready");
         DWORD pid = 0;
         HANDLE target_handle = options.launch_with_parent
             ? DirectInjector::OpenTargetByPid(launched_pid, target)
@@ -572,6 +573,8 @@ private:
         }
 
         printf("[Loader] Loaded module: %S\n", moduleFullPath);
+        // 外部启动器必须等 Hook 和本地 Runtime 均准备完成，不能只按 Run.exe 进程名放行。
+        events.emit("loader_ready");
         const bool ok = InjectorUtils::WaitForTarget(
             ini.ToByteString(ini.target).c_str(),
             moduleFullPath,

@@ -54,6 +54,7 @@ if(SSMT_INJECTOR_BUILD_TESTS)
         message(FATAL_ERROR "Use SSMT_INJECTOR_REQUIRE_ADMIN=OFF in a separate test build directory")
     endif()
     enable_testing()
+    target_compile_definitions(3Dmigoto-Injector-V2 PRIVATE SSMT_INJECTOR_TEST_BUILD)
     add_library(InjectorFixture SHARED Tests/FixtureDll.cpp)
     add_executable(InjectorFixtureTarget Tests/FixtureTarget.cpp)
     target_compile_options(InjectorFixture PRIVATE /utf-8)
@@ -79,7 +80,7 @@ if(SSMT_INJECTOR_BUILD_TESTS)
                 -TargetPath "$<TARGET_FILE:InjectorFixtureTarget>"
                 -RuntimePath "${SSMT_TEST_RUNTIME_DLL}" -UnityDevice)
     endif()
-    # 注入器与上游共用单实例互斥量；这些进程测试不能并行运行。
+    # 夹具共用独立的测试单实例互斥量；这些进程测试不能并行运行。
     set_tests_properties(InjectorDirectIntegration PROPERTIES RESOURCE_LOCK ssmt-injector)
     if(TEST InjectorRuntimeGraphics)
         set_tests_properties(InjectorRuntimeGraphics InjectorUnitySwapChain PROPERTIES RESOURCE_LOCK ssmt-injector TIMEOUT 110)

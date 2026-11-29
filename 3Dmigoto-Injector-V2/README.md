@@ -12,4 +12,7 @@ D3D11 预加载会先加载系统目录的 D3D11，再加载 SSMT Runtime，确�
 
 终末地使用 `--inject-mode direct --wait-for-target --process-timeout 120`，目标由官方启动器创建。目标匹配完整 EXE 文件身份，Runtime 检测也匹配实际 DLL 文件身份；系统同名 DLL 不视为成功。失败不会结束外部创建的游戏。
 
+外部启动器等待本次 Run.exe 的 `loader_ready` 事件。CBT 等待模式在 Hook 安装且本地 Runtime 加载成功后报告；直接等待模式在目标路径与注入库预检通过、开始等待目标时报告。`launch_started` 在单实例检查前发出，进程名出现或该事件均不能代替就绪。`loader_already_running` 等预检错误不得报告就绪，也不能继续外部启动器；就绪仍不代表游戏已注入，最终状态继续以 `launch_complete` / `launch_error` 为准。
+
 以独立目录配置 `SSMT_INJECTOR_REQUIRE_ADMIN=OFF`、`SSMT_INJECTOR_BUILD_TESTS=ON` 后，构建夹具并执行 CTest。测试覆盖真实进程注入、额外 DLL 顺序、PluginHost、同名进程/DLL、失败处理和预加载目标的环境继承与删除。正式目标保留管理员 manifest。夹具通过不代表真实游戏的反作弊、图形或 NR 已验收。
+测试构建使用独立的固定单实例互斥量，避免与正在等待的真实 Loader 冲突；夹具之间仍需串行执行。就绪回归覆盖目标启动前的真实事件及重复 Loader 拒绝，不能只在 `--test-mode` 中伪造事件。
