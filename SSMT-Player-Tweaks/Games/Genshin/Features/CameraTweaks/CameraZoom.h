@@ -25,6 +25,7 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
         std::size_t guardOffset;
         bool clampCall = false;
         bool skipRatioReset = false;
+        bool shortGuard = false;
     };
 
     // CN 7.1 的函数内偏移。只用于已通过入口 AOB 和局部语义验证的函数，不能作为 RVA 回退。
@@ -71,6 +72,36 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
         sites[4].offset = 0x761; sites[4].guardOffset = 0x754;
         return sites;
     }();
+
+    // 2026-12-21 Bilibili executable (SHA-256 b77b586d...9f7645e).
+    // All 12 clamp/reset sites across the 8 verified functions use exact
+    // on-disk patterns, RIP-relative 1.0 double checks, and IFix guards.
+    inline constexpr std::array<ZoomClampSite, 12> ZoomClampSitesDec2026{{
+        {ZoomFunction::InputTick, "InitialRatio", 0x106C, 0x16, 0, 6,
+            "F2 0F 10 05 ?? ?? ?? ?? 66 0F 2E F0 77 08 F2 0F 5F FE 66 0F 28 C7", true, 0x105F},
+        {ZoomFunction::InputTick, "InputRatio", 0x4A8, 0x1A, 8, 1,
+            "F2 44 0F 10 05 ?? ?? ?? ?? 66 41 0F 2E C8 77 0A 66 45 0F 57 C0 F2 44 0F 5F C1", true, 0x49B},
+        {ZoomFunction::InputTick, "InputRadius", 0x6AE, 0x0E, 7, 1,
+            "66 0F 2E CF 77 08 66 0F 28 FE F2 0F 5F F9", false, 0x6A1},
+        {ZoomFunction::InputTick, "AdjustedRadius", 0x6D9, 0x19, 8, 7,
+            "F2 44 0F 10 05 ?? ?? ?? ?? 66 41 0F 2E F8 77 09 F2 0F 5F F7 66 44 0F 28 C6", true, 0x6CC},
+        {ZoomFunction::InputAdjust, "ElevationRadius", 0x172, 0x0E, 6, 1,
+            "66 0F 2E CE 77 08 F2 0F 5F C1 66 0F 28 F0", false, 0x165},
+        {ZoomFunction::UpdateManualRatio, "RecomputedRatio", 0x33, 0x16, 0, 6,
+            "F2 0F 10 05 ?? ?? ?? ?? 66 0F 2E F0 77 08 66 0F 57 C0 F2 0F 5F C6", true, 0x2A, false, false, true},
+        {ZoomFunction::ScriptedManualRatio, "ScriptedRatio", 0x54, 0x16, 0, 6,
+            "F2 0F 10 05 ?? ?? ?? ?? 66 0F 2E F0 77 08 66 0F 57 C0 F2 0F 5F C6", true, 0x4B, false, false, true},
+        {ZoomFunction::DistanceLimit, "FinalDistance", 0x97, 5, 0, 0,
+            "E8 ?? ?? ?? ??", false, 0x11, true},
+        {ZoomFunction::RadiusUpdate, "MovingDistance", 0x235, 0x0E, 0, 6,
+            "66 0F 2E F0 77 08 F2 0F 5F D6 66 0F 28 C2", false, 0x228},
+        {ZoomFunction::RadiusUpdate, "SettledDistance", 0x46D, 0x0E, 0, 6,
+            "66 0F 2E F0 77 08 F2 0F 5F D6 66 0F 28 C2", false, 0x464, false, false, true},
+        {ZoomFunction::RadiusSmoothDamp, "SmoothDistanceDelta", 0x58, 0x0E, 0, 4,
+            "66 0F 2E E0 77 08 F2 0F 5F EC 66 0F 28 C5", false, 0x4B},
+        {ZoomFunction::CollectAvatarState, "PreserveManualRatio", 0x341, 7, 0, 0,
+            "48 89 86 48 04 00 00", false, 0x13, false, true},
+    }};
 
     bool ValidateZoomFunction(const PatternScanner &scanner, std::uintptr_t address, ZoomFunction function);
     std::array<std::uint8_t, 19> MakeZoomClampDetour(const ZoomClampSite &site, std::uintptr_t continuation);

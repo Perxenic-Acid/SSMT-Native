@@ -112,3 +112,18 @@ endif()
 target_include_directories(SSMT-Player-Tweaks PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+add_executable(Dec2026MigrationTests
+    Tests/Dec2026MigrationTests.cpp
+    Core/PatternScanner.cpp
+    Core/SymbolResolver.cpp
+    Core/HookManager.cpp
+    Games/Genshin/GenshinCameraBridge.cpp
+    Games/Genshin/Features/CameraTweaks/CameraZoom.cpp
+    Games/Genshin/Features/CameraTweaks/CharacterVisibility.cpp
+)
+target_link_libraries(Dec2026MigrationTests PRIVATE minhook)
+target_include_directories(Dec2026MigrationTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+if(MSVC)
+    target_compile_options(Dec2026MigrationTests PRIVATE /utf-8)
+endif()

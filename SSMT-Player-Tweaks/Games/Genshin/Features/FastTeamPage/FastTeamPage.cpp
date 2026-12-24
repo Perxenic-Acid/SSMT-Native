@@ -34,8 +34,17 @@ namespace SSMT::Tweaks::Genshin::FastTeamPage
                 << ", result=" << alternative.validation << '\n';
             checkCanEnter = alternative;
         }
-        const auto openTeamPage = ResolveSymbol(patternScanner,
+        auto openTeamPage = ResolveSymbol(patternScanner,
             Patterns::OpenTeamPage, ResolverKind::Direct);
+        if (!openTeamPage && openTeamPage.candidates == 0)
+        {
+            auto alternative = ResolveSymbol(patternScanner,
+                Patterns::OpenTeamPageDec2026, ResolverKind::Direct);
+            log << "FastTeamPage OpenTeamPage: legacy candidates=" << openTeamPage.candidates
+                << ", dec2026 candidates=" << alternative.candidates
+                << ", result=" << alternative.validation << '\n';
+            openTeamPage = alternative;
+        }
         auto openTeam = ResolveSymbol(patternScanner,
             Patterns::OpenTeam, ResolverKind::Direct);
         // Old short conditional jump changed to a near conditional jump.
@@ -43,8 +52,11 @@ namespace SSMT::Tweaks::Genshin::FastTeamPage
         {
             auto alternative = ResolveSymbol(patternScanner,
                 Patterns::OpenTeamNov2026, ResolverKind::Direct);
+            if (!alternative && alternative.candidates == 0)
+                alternative = ResolveSymbol(patternScanner,
+                    Patterns::OpenTeamDec2026, ResolverKind::Direct);
             log << "FastTeamPage OpenTeam: legacy candidates=" << openTeam.candidates
-                << ", nov2026 candidates=" << alternative.candidates
+                << ", fallback candidates=" << alternative.candidates
                 << ", result=" << alternative.validation << '\n';
             openTeam = alternative;
         }

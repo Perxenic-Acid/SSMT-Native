@@ -118,10 +118,16 @@ namespace SSMT::Tweaks::Genshin::FpsUnlock
         const FpsUnlockConfig &config,
         std::ostream &log)
     {
-        const auto getFrameCount = ResolveSymbol(patternScanner,
+        auto getFrameCount = ResolveSymbol(patternScanner,
             Patterns::GetFrameCount, ResolverKind::RelativeBranch);
-        const auto setFrameCount = ResolveSymbol(patternScanner,
+        if (!getFrameCount && getFrameCount.candidates == 0)
+            getFrameCount = ResolveSymbol(patternScanner,
+                Patterns::GetFrameCountDec2026, ResolverKind::RelativeBranch);
+        auto setFrameCount = ResolveSymbol(patternScanner,
             Patterns::SetFrameCount, ResolverKind::RelativeBranch);
+        if (!setFrameCount && setFrameCount.candidates == 0)
+            setFrameCount = ResolveSymbol(patternScanner,
+                Patterns::SetFrameCountDec2026, ResolverKind::RelativeBranch);
         if (!getFrameCount || !setFrameCount)
             throw std::runtime_error("FPS getter/setter symbol unavailable: " +
                 getFrameCount.validation + ", " + setFrameCount.validation);
@@ -133,8 +139,11 @@ namespace SSMT::Tweaks::Genshin::FpsUnlock
             reinterpret_cast<void **>(&g_originalGetFrameCount));
         log << "FpsUnlock enabled: target=" << g_targetFrameRate << ".\n";
 
-        const auto setSyncCount = ResolveSymbol(patternScanner,
+        auto setSyncCount = ResolveSymbol(patternScanner,
             Patterns::SetSyncCount, ResolverKind::RelativeBranch);
+        if (!setSyncCount && setSyncCount.candidates == 0)
+            setSyncCount = ResolveSymbol(patternScanner,
+                Patterns::SetSyncCountDec2026, ResolverKind::RelativeBranch);
         if (!setSyncCount)
         {
             log << "FpsUnlock VSync hook unavailable: " << setSyncCount.validation << '\n';

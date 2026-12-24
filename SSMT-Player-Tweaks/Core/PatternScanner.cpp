@@ -114,7 +114,7 @@ namespace SSMT::Tweaks
                 << '\n'
 
                 << " VirtualSize=0x"
-                << section.SizeOfRawData
+                << section.Misc.VirtualSize
 
                 << " Characteristics=0x"
                 << section.Characteristics

@@ -171,4 +171,101 @@ namespace SSMT::Tweaks::Genshin::Patterns
         "B9 0C 00 00 00 "
         "E8 ?? ?? ?? ?? "
         "84 C0 74";
+
+    // =========================================================================
+    // 2026-12-21 Bilibili YuanShen.exe (SHA-256 b77b586d...9f7645e) E3 patterns.
+    // All legacy/Nov2026 patterns above remain untouched.
+    // =========================================================================
+    inline constexpr std::string_view InputZoomTickDec2026 =
+        "41 57 41 56 41 54 56 57 55 53 48 81 EC F0 02 00 00 "
+        "66 44 0F 29 9C 24 E0 02 00 00 66 44 0F 29 94 24 D0 02 00 00";
+
+    inline constexpr std::string_view InputZoomAdjustDec2026 =
+        "56 57 48 81 EC 88 00 00 00 66 44 0F 29 54 24 70 44 0F 29 4C 24 60 "
+        "66 44 0F 29 44 24 50 66 0F 29 7C 24 40 66 0F 29 74 24 30 "
+        "48 89 D7 48 89 CE 80 3D ?? ?? ?? ?? 01";
+
+    inline constexpr std::string_view UpdateManualLocateRatioDec2026 =
+        "56 48 83 EC 30 0F 29 74 24 20 48 89 CE 80 3D ?? ?? ?? ?? 01 74 46 "
+        "48 89 F1 E8 ?? ?? ?? ?? 66 0F 28 F0 F2 0F 11 86 48 04 00 00";
+
+    inline constexpr std::string_view ScriptedManualLocateRatioDec2026 =
+        "56 48 83 EC 50 44 0F 29 44 24 40 0F 29 7C 24 30 0F 29 74 24 20 "
+        "80 3D ?? ?? ?? ?? 01 74 62 F2 0F 10 71 68 48 89 CE E8";
+
+    inline constexpr std::string_view ZoomDistanceLimitDec2026 =
+        "56 57 48 83 EC 58 0F 29 74 24 40 48 89 D6 48 89 CF "
+        "80 3D ?? ?? ?? ?? 01 0F 84 ?? ?? ?? ?? 8B 86 CC 04 00 00";
+
+    inline constexpr std::string_view ZoomRadiusUpdateDec2026 =
+        "56 57 53 48 83 EC 60 66 0F 29 74 24 50 4C 89 C6 "
+        "80 3D ?? ?? ?? ?? 01 0F 84 ?? ?? ?? ?? "
+        "F2 0F 10 86 10 02 00 00 F2 0F 11 86 78 05 00 00";
+
+    inline constexpr std::string_view ZoomRadiusSmoothDampDec2026 =
+        "56 48 83 EC 70 66 44 0F 29 44 24 60 66 0F 29 7C 24 50 "
+        "66 0F 29 74 24 40 66 0F 28 E1 66 0F 28 C8 48 8B B4 24 B0 00 00 00";
+
+    inline constexpr std::string_view ZoomCollectAvatarStateDec2026 =
+        "41 56 56 57 55 53 48 83 EC 40 4C 89 C3 48 89 D6 48 89 CF "
+        "80 3D ?? ?? ?? ?? 01 0F 84 ?? ?? ?? ?? "
+        "48 8B 47 10 48 85 C0 0F 84 ?? ?? ?? ?? "
+        "48 8B 00 48 3B 05 ?? ?? ?? ?? 0F 85 ?? ?? ?? ?? "
+        "8A 86 C0 04 00 00 88 86 C1 04 00 00";
+
+    inline constexpr std::string_view CameraStateBlenderTickDec2026 =
+        "41 57 41 56 41 55 41 54 56 57 55 53 "
+        "B8 E8 19 00 00 E8 ?? ?? ?? ?? 48 29 C4 "
+        "44 0F 29 8C 24 D0 19 00 00";
+
+    inline constexpr std::string_view FindStringDec2026 =
+        "56 48 83 EC 20 48 85 C9 74 17 48 89 CE E8 ?? ?? ?? ?? "
+        "48 89 F1 89 C2 48 83 C4 20 5E E9 ?? ?? ?? ?? "
+        "31 C0 48 83 C4 20 5E C3";
+
+    inline constexpr std::string_view GetActiveDec2026 =
+        "40 53 48 83 EC 20 48 8B D9 48 85 C9 74 17 E8 ?? ?? ?? ?? "
+        "48 85 C0 74 0D 48 8B C8 48 83 C4 20 5B E9 ?? ?? ?? ?? 48 8B CB E8";
+
+    inline constexpr std::string_view PlayerPerspectiveDec2026 =
+        "E8 ?? ?? ?? ?? 48 8B 86 A0 0D 00 00 "
+        "80 3D ?? ?? ?? ?? 01 0F 84 ?? ?? ?? ?? "
+        "80 BE 27 11 00 00 00 75 18 48 8B 8E F0 06 00 00";
+
+    inline constexpr std::string_view SceneCameraFadeDec2026 =
+        "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 58 01 00 00 "
+        "44 0F 29 AC 24 40 01 00 00 44 0F 29 A4 24 30 01 00 00 "
+        "44 0F 29 9C 24 20 01 00 00 44 0F 29 94 24 10 01 00 00 "
+        "44 0F 29 8C 24 00 01 00 00 44 0F 29 84 24 F0 00 00 00 "
+        "0F 29 BC 24 E0 00 00 00 0F 29 B4 24 D0 00 00 00 "
+        "0F 28 F3 4C 89 C6 48 89 D3 48 89 CF";
+
+    inline constexpr std::string_view SetFrameCountDec2026 =
+        "E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? "
+        "83 F8 1F 0F 9C 05 ?? ?? ?? ?? "
+        "48 8B 05 ?? ?? ?? ?? 48 8B 88 00 1F 01 00 48 85 C9 75";
+
+    inline constexpr std::string_view GetFrameCountDec2026 =
+        "E8 ?? ?? ?? ?? "
+        "83 F8 1F 0F 9C 05 ?? ?? ?? ?? "
+        "48 8B 05 ?? ?? ?? ?? 48 8B 88 00 1F 01 00 48 85 C9 75";
+
+    inline constexpr std::string_view SetSyncCountDec2026 =
+        "E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 89 C6 "
+        "E8 ?? ?? ?? ?? 31 C9 89 F2 49 89 C0 "
+        "E8 ?? ?? ?? ?? 48 89 C6 "
+        "48 8B 0D ?? ?? ?? ?? 80 B9 C7 00 00 00 00 "
+        "0F 84 95 00 00 00 48 8B 05 ?? ?? ?? ?? 48 8D 4C 24 28";
+
+    inline constexpr std::string_view OpenTeamPageDec2026 =
+        "56 57 53 48 83 EC 20 89 CB "
+        "80 3D ?? ?? ?? ?? 00 74 43 "
+        "80 3D ?? ?? ?? ?? 01 74 4D "
+        "84 DB 0F 84 ?? ?? ?? ?? "
+        "48 8B 0D ?? ?? ?? ?? 80 B9 C7 00 00 00 00 74";
+
+    inline constexpr std::string_view OpenTeamDec2026 =
+        "48 83 EC 28 80 3D ?? ?? ?? ?? 01 74 ?? "
+        "48 8B 0D ?? ?? ?? ?? 80 B9 C7 00 00 00 00 "
+        "0F 84 ?? ?? ?? ?? B9 0C 00 00 00 E8 ?? ?? ?? ?? 84 C0 74";
 }

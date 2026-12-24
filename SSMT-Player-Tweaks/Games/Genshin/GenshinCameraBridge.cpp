@@ -4,6 +4,8 @@
 #include "Features/CameraTweaks/CameraZoom.h"
 #include "Features/CameraTweaks/CharacterVisibility.h"
 
+#include <cstring>
+
 namespace SSMT::Tweaks::Genshin
 {
     namespace
@@ -29,11 +31,16 @@ namespace SSMT::Tweaks::Genshin
         bool ValidateUpdateView(const PatternScanner &scanner, std::uintptr_t address)
         {
             // 同一 AOB 还会命中内联 Update；输入专用函数拥有这个独立的尾部。
-            static constexpr std::uint8_t tail[] = {
+            static constexpr std::uint8_t legacyTail[] = {
                 0xF3, 0x0F, 0x11, 0x4E, 0x28, 0x0F, 0x28, 0x74, 0x24, 0x20,
                 0x0F, 0x28, 0x7C, 0x24, 0x30, 0x48, 0x83, 0xC4, 0x40, 0x5E, 0xC3,
             };
-            return scanner.MatchBytes(address + 0xC6, tail, sizeof(tail));
+            static constexpr std::uint8_t dec2026Tail[] = {
+                0xF3, 0x0F, 0x11, 0x46, 0x28, 0x0F, 0x28, 0x74, 0x24, 0x20,
+                0x0F, 0x28, 0x7C, 0x24, 0x30, 0x48, 0x83, 0xC4, 0x40, 0x5E, 0xC3,
+            };
+            return scanner.MatchBytes(address + 0xC6, legacyTail, sizeof(legacyTail)) ||
+                scanner.MatchBytes(address + 0xBF, dec2026Tail, sizeof(dec2026Tail));
         }
 
         bool ValidateBlender(const PatternScanner &scanner, std::uintptr_t address)
@@ -45,6 +52,58 @@ namespace SSMT::Tweaks::Genshin
                 0xF3, 0x0F, 0x11, 0x4E, 0x64,
             };
             return scanner.MatchBytes(address + 0x4F, timers, sizeof(timers));
+        }
+
+        bool ValidateBlenderDec2026(const PatternScanner &scanner, std::uintptr_t address)
+        {
+            // Dec2026: elapsed=+0x1DC (values[119]), duration=+0x1E0 (values[120]),
+            // followed by elapsed += deltaTime and clamp to 1.0f at +0x7D.
+            static constexpr std::uint8_t timers[] = {
+                0xF3, 0x0F, 0x10, 0xBE, 0xDC, 0x01, 0x00, 0x00,
+                0xF3, 0x44, 0x0F, 0x10, 0x8E, 0xE0, 0x01, 0x00, 0x00,
+                0x0F, 0x28, 0xC7,
+                0xF3, 0x0F, 0x58, 0xC1,
+                0xF3, 0x0F, 0x11, 0x86, 0xDC, 0x01, 0x00, 0x00,
+            };
+            static constexpr std::uint8_t loadOnePrefix[] = {0xF3, 0x44, 0x0F, 0x10, 0x05};
+            if (!scanner.MatchBytes(address + 0x4B, timers, sizeof(timers)) ||
+                !scanner.MatchBytes(address + 0x7D, loadOnePrefix, sizeof(loadOnePrefix)) ||
+                !scanner.IsReadableAddress(address + 0x7D, 9))
+                return false;
+            std::int32_t disp = 0;
+            std::memcpy(&disp, reinterpret_cast<const void *>(address + 0x7D + 5), sizeof(disp));
+            const auto constant = static_cast<std::uintptr_t>(
+                static_cast<std::intptr_t>(address + 0x7D + 9) + disp);
+            std::uint32_t bits = 0;
+            if (!scanner.IsReadableAddress(constant, sizeof(bits))) return false;
+            std::memcpy(&bits, reinterpret_cast<const void *>(constant), sizeof(bits));
+            return bits == 0x3F800000U;
+        }
+
+        bool ValidateGetActiveDec2026(const PatternScanner &scanner, std::uintptr_t address)
+        {
+            // UnityEngine.GameObject::get_activeInHierarchy wrapper -> GameObject::IsActive
+            const auto target = scanner.ResolveRelativeBranch(address + 0x20);
+            if (!target) return false;
+            static constexpr std::uint8_t isActivePrologue[] = {
+                0x40, 0x53, 0x48, 0x83, 0xEC, 0x20,
+                0x0F, 0xB6, 0x81, 0xF8, 0x01, 0x00, 0x00,
+                0x48, 0x8B, 0xD9, 0x3C, 0xFF, 0x75,
+            };
+            return scanner.MatchBytes(target, isActivePrologue, sizeof(isActivePrologue));
+        }
+
+        ResolvedSymbol ResolveWithFallback(
+            const PatternScanner &scanner,
+            std::string_view primary,
+            std::string_view fallback,
+            ResolverKind kind,
+            SymbolValidator validator = nullptr)
+        {
+            auto symbol = ResolveSymbol(scanner, primary, kind, validator);
+            if (!symbol && symbol.candidates == 0)
+                symbol = ResolveSymbol(scanner, fallback, kind, validator);
+            return symbol;
         }
 
         void LogSymbol(std::ostream &log, const char *name,
@@ -100,18 +159,36 @@ namespace SSMT::Tweaks::Genshin
         GenshinCameraBridge bridge{};
         if (config.cameraZoom)
         {
-            bridge.inputZoomTick = ResolveSymbol(scanner, Patterns::InputZoomTick, ResolverKind::Direct, ValidateInputTick);
-            bridge.inputZoomAdjust = ResolveSymbol(scanner, Patterns::InputZoomAdjust, ResolverKind::Direct, ValidateInputAdjust);
-            bridge.updateManualLocateRatio = ResolveSymbol(scanner, Patterns::UpdateManualLocateRatio, ResolverKind::Direct, ValidateManualRatio);
-            bridge.scriptedManualLocateRatio = ResolveSymbol(scanner, Patterns::ScriptedManualLocateRatio, ResolverKind::Direct, ValidateScriptedRatio);
-            bridge.zoomDistanceLimit = ResolveSymbol(scanner, Patterns::ZoomDistanceLimit, ResolverKind::Direct, ValidateDistanceLimit);
-            bridge.zoomRadiusUpdate = ResolveSymbol(scanner, Patterns::ZoomRadiusUpdate, ResolverKind::Direct, ValidateRadiusUpdate);
-            bridge.zoomRadiusSmoothDamp = ResolveSymbol(scanner, Patterns::ZoomRadiusSmoothDamp, ResolverKind::Direct, ValidateRadiusSmoothDamp);
-            bridge.zoomCollectAvatarState = ResolveSymbol(scanner, Patterns::ZoomCollectAvatarState, ResolverKind::Direct, ValidateCollectAvatarState);
-            // Only fall back when the old AOB has zero matches; the alternative
+            bridge.inputZoomTick = ResolveWithFallback(scanner,
+                Patterns::InputZoomTick, Patterns::InputZoomTickDec2026,
+                ResolverKind::Direct, ValidateInputTick);
+            bridge.inputZoomAdjust = ResolveWithFallback(scanner,
+                Patterns::InputZoomAdjust, Patterns::InputZoomAdjustDec2026,
+                ResolverKind::Direct, ValidateInputAdjust);
+            bridge.updateManualLocateRatio = ResolveWithFallback(scanner,
+                Patterns::UpdateManualLocateRatio, Patterns::UpdateManualLocateRatioDec2026,
+                ResolverKind::Direct, ValidateManualRatio);
+            bridge.scriptedManualLocateRatio = ResolveWithFallback(scanner,
+                Patterns::ScriptedManualLocateRatio, Patterns::ScriptedManualLocateRatioDec2026,
+                ResolverKind::Direct, ValidateScriptedRatio);
+            bridge.zoomDistanceLimit = ResolveWithFallback(scanner,
+                Patterns::ZoomDistanceLimit, Patterns::ZoomDistanceLimitDec2026,
+                ResolverKind::Direct, ValidateDistanceLimit);
+            bridge.zoomRadiusUpdate = ResolveWithFallback(scanner,
+                Patterns::ZoomRadiusUpdate, Patterns::ZoomRadiusUpdateDec2026,
+                ResolverKind::Direct, ValidateRadiusUpdate);
+            bridge.zoomRadiusSmoothDamp = ResolveWithFallback(scanner,
+                Patterns::ZoomRadiusSmoothDamp, Patterns::ZoomRadiusSmoothDampDec2026,
+                ResolverKind::Direct, ValidateRadiusSmoothDamp);
+            bridge.zoomCollectAvatarState = ResolveSymbol(scanner, Patterns::ZoomCollectAvatarState,
+                ResolverKind::Direct, ValidateCollectAvatarState);
+            // Only fall back when the old AOB has zero matches; each alternative
             // has its own full semantic validator and uniqueness requirement.
             if (!bridge.zoomCollectAvatarState && bridge.zoomCollectAvatarState.candidates == 0)
                 bridge.zoomCollectAvatarState = ResolveSymbol(scanner, Patterns::ZoomCollectAvatarStateNov2026,
+                    ResolverKind::Direct, ValidateCollectAvatarState);
+            if (!bridge.zoomCollectAvatarState && bridge.zoomCollectAvatarState.candidates == 0)
+                bridge.zoomCollectAvatarState = ResolveSymbol(scanner, Patterns::ZoomCollectAvatarStateDec2026,
                     ResolverKind::Direct, ValidateCollectAvatarState);
             LogSymbol(log, "InputZoomTick", bridge.inputZoomTick, scanner);
             LogSymbol(log, "InputZoomAdjust", bridge.inputZoomAdjust, scanner);
@@ -128,9 +205,13 @@ namespace SSMT::Tweaks::Genshin
             LogSymbol(log, "SetFov", bridge.setFov, scanner);
             if (config.preserveCutsceneFov)
             {
-                bridge.findString = ResolveSymbol(scanner, Patterns::FindString, ResolverKind::Direct);
+                bridge.findString = ResolveWithFallback(scanner,
+                    Patterns::FindString, Patterns::FindStringDec2026, ResolverKind::Direct);
                 bridge.findGameObject = ResolveSymbol(scanner, Patterns::FindGameObject, ResolverKind::Direct);
                 bridge.getActive = ResolveSymbol(scanner, Patterns::GetActive, ResolverKind::RelativeBranch);
+                if (!bridge.getActive && bridge.getActive.candidates == 0)
+                    bridge.getActive = ResolveSymbol(scanner, Patterns::GetActiveDec2026,
+                        ResolverKind::Direct, ValidateGetActiveDec2026);
                 LogSymbol(log, "FindString", bridge.findString, scanner);
                 LogSymbol(log, "FindGameObject", bridge.findGameObject, scanner);
                 LogSymbol(log, "GetActive", bridge.getActive, scanner);
@@ -146,14 +227,26 @@ namespace SSMT::Tweaks::Genshin
         {
             bridge.blenderTick = ResolveSymbol(scanner, Patterns::CameraStateBlenderTick,
                 ResolverKind::Direct, ValidateBlender);
+            if (!bridge.blenderTick && bridge.blenderTick.candidates == 0)
+            {
+                bridge.blenderTick = ResolveSymbol(scanner, Patterns::CameraStateBlenderTickDec2026,
+                    ResolverKind::Direct, ValidateBlenderDec2026);
+                if (bridge.blenderTick)
+                {
+                    bridge.blenderElapsedIndex = 119;  // +0x1DC
+                    bridge.blenderDurationIndex = 120; // +0x1E0
+                }
+            }
             LogSymbol(log, "BlenderTick", bridge.blenderTick, scanner);
         }
         if (config.disableCharacterFade)
         {
-            bridge.playerPerspective = ResolveSymbol(scanner, Patterns::PlayerPerspective,
+            bridge.playerPerspective = ResolveWithFallback(scanner,
+                Patterns::PlayerPerspective, Patterns::PlayerPerspectiveDec2026,
                 ResolverKind::RelativeBranch);
             LogSymbol(log, "PlayerPerspective", bridge.playerPerspective, scanner);
-            bridge.sceneCameraFade = ResolveSymbol(scanner, Patterns::SceneCameraFade,
+            bridge.sceneCameraFade = ResolveWithFallback(scanner,
+                Patterns::SceneCameraFade, Patterns::SceneCameraFadeDec2026,
                 ResolverKind::Direct, CameraTweaks::ValidateSceneCameraFade);
             LogSymbol(log, "SceneCameraFade", bridge.sceneCameraFade, scanner);
         }

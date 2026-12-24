@@ -106,9 +106,9 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
                 __try
                 {
                     auto *values = static_cast<float *>(state);
-                    const float duration = values[24];
+                    const float duration = values[cameraBridge.blenderDurationIndex];
                     if (std::isfinite(duration) && duration > 0.0f)
-                        values[25] = duration;
+                        values[cameraBridge.blenderElapsedIndex] = duration;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER) {}
             }

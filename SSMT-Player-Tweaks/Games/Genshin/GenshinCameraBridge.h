@@ -27,6 +27,8 @@ namespace SSMT::Tweaks::Genshin
         ResolvedSymbol findString;
         ResolvedSymbol findGameObject;
         ResolvedSymbol getActive;
+        std::size_t blenderDurationIndex = 24;
+        std::size_t blenderElapsedIndex = 25;
 
         [[nodiscard]] bool SupportsCutsceneState() const;
         [[nodiscard]] std::optional<bool> IsCutsceneActive() const;
