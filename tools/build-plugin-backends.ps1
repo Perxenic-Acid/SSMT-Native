@@ -1,8 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('player-tweaks', 'hoyoshade', 'dlss5')]
-    [string[]]$Backends = @('player-tweaks', 'hoyoshade', 'dlss5'),
+    [ValidateSet('player-tweaks', 'hoyoshade', 'dlss5', 'bettergi')]
+    [string[]]$Backends = @('player-tweaks', 'hoyoshade', 'dlss5', 'bettergi'),
     [string]$ArtifactDirectory = (Join-Path $PSScriptRoot '..\dist\Release'),
     [bool]$PrepareRuntimeComponents = $true,
     [switch]$Release

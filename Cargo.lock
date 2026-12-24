@@ -1576,6 +1576,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ssmt-bettergi-backend"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysinfo",
+]
+
+[[package]]
 name = "ssmt-dlss5-backend"
 version = "0.3.0"
 dependencies = [
