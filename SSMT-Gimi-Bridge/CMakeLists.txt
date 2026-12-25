@@ -9,7 +9,7 @@ set(SSMT_GIMI_BRIDGE_ARCHIVE "" CACHE FILEPATH "可选的 Bridge 同版本离线
 include("${CMAKE_CURRENT_SOURCE_DIR}/AcquireArchive.cmake")
 ssmt_acquire_bridge_archive(archive
     "${SSMT_NATIVE_DOWNLOAD_CACHE}/bridge-${bridge_commit}.zip"
-    "https://codeload.github.com/AizawaHikaru233/genshin_fsr_brigde/zip/${bridge_commit}"
+    "https://github.com/Perxenic-Acid/genshin_fsr_brigde-archive/releases/download/cbdf5c11/bridge-${bridge_commit}.zip"
     "${archive_hash}"
     LOCAL_ARCHIVE "${SSMT_GIMI_BRIDGE_ARCHIVE}"
     CANDIDATES "${CMAKE_BINARY_DIR}/bridge-${bridge_commit}.zip"
