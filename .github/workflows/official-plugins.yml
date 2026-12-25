@@ -96,6 +96,7 @@ jobs:
           # CameraZoomTests 需要仓库未提供的游戏证据样本，仅构建、不运行。
           'CameraZoomTests: built, not run (external evidence fixtures unavailable).' | Out-File $env:GITHUB_STEP_SUMMARY -Append
           Copy-Item target/release/ssmt_plugin_host.dll dist/Release/
+          Copy-Item target/release/ssmt-bettergi-backend.exe dist/Release/
       - name: 构建并测试 Poser（正式插件依赖，必须成功）
         shell: pwsh
         run: |
