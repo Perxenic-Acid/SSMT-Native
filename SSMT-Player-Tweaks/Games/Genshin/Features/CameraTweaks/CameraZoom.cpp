@@ -6,6 +6,7 @@
 #include <exception>
 #include <span>
 #include <stdexcept>
+#include <vector>
 
 namespace SSMT::Tweaks::Genshin::CameraTweaks
 {
@@ -47,6 +48,139 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             return scanner.IsReadableAddress(flag) && *reinterpret_cast<const std::uint8_t *>(flag) == 0;
         }
 
+        bool ValidateHotfixGuardDec2026(const PatternScanner &scanner, std::uintptr_t address, bool shortBranch)
+        {
+            if (!MatchPattern(scanner, address, "80 3D ?? ?? ?? ?? 01", 7) ||
+                !MatchPattern(scanner, address + 7, shortBranch ? "74 ??" : "0F 84 ?? ?? ?? ??", shortBranch ? 2 : 6))
+                return false;
+            const auto flag = RipTarget(address, 2, 7);
+            return scanner.IsReadableAddress(flag) && *reinterpret_cast<const std::uint8_t *>(flag) == 0;
+        }
+
+        bool IsDec2026ZoomFunction(const PatternScanner &scanner, std::uintptr_t address, ZoomFunction function)
+        {
+            const std::size_t entryGuard =
+                function == ZoomFunction::InputTick ? 0x54 :
+                function == ZoomFunction::InputAdjust ? 0x2F :
+                function == ZoomFunction::UpdateManualRatio ? 0x0D :
+                function == ZoomFunction::ScriptedManualRatio ? 0x15 :
+                function == ZoomFunction::DistanceLimit ? 0x11 :
+                function == ZoomFunction::RadiusUpdate ? 0x10 :
+                function == ZoomFunction::RadiusSmoothDamp ? 0x3A : 0x13;
+            return MatchPattern(scanner, address + entryGuard, "80 3D ?? ?? ?? ?? 01", 7);
+        }
+
+        bool ValidateZoomFunctionDec2026(const PatternScanner &scanner, std::uintptr_t address, ZoomFunction function)
+        {
+            const std::size_t entryGuard =
+                function == ZoomFunction::InputTick ? 0x54 :
+                function == ZoomFunction::InputAdjust ? 0x2F :
+                function == ZoomFunction::UpdateManualRatio ? 0x0D :
+                function == ZoomFunction::ScriptedManualRatio ? 0x15 :
+                function == ZoomFunction::DistanceLimit ? 0x11 :
+                function == ZoomFunction::RadiusUpdate ? 0x10 :
+                function == ZoomFunction::RadiusSmoothDamp ? 0x3A : 0x13;
+            const bool shortEntry = (function == ZoomFunction::UpdateManualRatio ||
+                function == ZoomFunction::ScriptedManualRatio);
+            if (!ValidateHotfixGuardDec2026(scanner, address + entryGuard, shortEntry)) return false;
+
+            for (const auto &site : ZoomClampSitesDec2026)
+            {
+                if (site.function != function) continue;
+                const auto target = address + site.offset;
+                if (!scanner.IsExecutableAddress(target) || !scanner.IsExecutableAddress(target + site.size) ||
+                    !MatchPattern(scanner, target, site.pattern, site.size) ||
+                    !ValidateHotfixGuardDec2026(scanner, address + site.guardOffset, site.shortGuard))
+                    return false;
+                if (site.clampCall)
+                {
+                    const auto helper = scanner.ResolveRelativeBranch(target);
+                    if (!helper || !MatchPattern(scanner, helper,
+                        "48 83 EC 28 66 0F 28 DA 66 0F 28 D1", 12) ||
+                        !ValidateHotfixGuardDec2026(scanner, helper + 0xC, true) ||
+                        !MatchPattern(scanner, helper + 0x15,
+                            "66 0F 2E C3 77 0E 66 0F 2E D0 77 04 66 0F 28 D0 "
+                            "66 0F 28 DA 66 0F 28 C3 48 83 C4 28 C3", 29))
+                        return false;
+                }
+                if (site.loadsOne)
+                {
+                    const bool hasRex = (site.pattern.size() >= 5 && site.pattern[3] == '4');
+                    const auto constant = RipTarget(target, hasRex ? 5 : 4, hasRex ? 9 : 8);
+                    std::uint64_t bits = 0;
+                    if (!scanner.IsReadableAddress(constant, sizeof(bits))) return false;
+                    std::memcpy(&bits, reinterpret_cast<const void *>(constant), sizeof(bits));
+                    if (bits != 0x3FF0000000000000ULL) return false;
+                }
+            }
+
+            if (function == ZoomFunction::InputTick)
+                return MatchPattern(scanner, address + 0x47F,
+                        "F2 0F 10 8E 28 05 00 00", 8) &&
+                    MatchPattern(scanner, address + 0x48B,
+                        "F2 0F 58 8E 48 04 00 00 F2 0F 11 8E 48 04 00 00", 16) &&
+                    MatchPattern(scanner, address + 0x6F2,
+                        "F2 44 0F 59 86 98 04 00 00 F2 44 0F 11 86 10 02 00 00", 18);
+            if (function == ZoomFunction::UpdateManualRatio)
+                return MatchPattern(scanner, address + 0x49,
+                    "F2 0F 11 86 48 04 00 00 0F 28 74 24 20 48 83 C4 30 5E C3", 19);
+            if (function == ZoomFunction::DistanceLimit)
+            {
+                if (!MatchPattern(scanner, address + 0x6A,
+                        "80 7F 6C 00 75 34 80 BE FA 04 00 00 00 75 2B", 15) ||
+                    !MatchPattern(scanner, address + 0x79,
+                        "F2 0F 10 B6 10 02 00 00 48 89 F1 E8 ?? ?? ?? ?? 0F 28 C8 "
+                        "F2 0F 10 96 98 04 00 00 0F 28 C6", 30) ||
+                    !MatchPattern(scanner, address + 0x9C,
+                        "F2 0F 11 86 10 02 00 00 0F 28 74 24 40 48 83 C4 58 5F 5E C3", 20))
+                    return false;
+                const auto minimumGetter = scanner.ResolveRelativeBranch(address + 0x84);
+                return minimumGetter &&
+                    MatchPattern(scanner, minimumGetter,
+                        "56 48 83 EC 70 66 44 0F 29 4C 24 60 66 44 0F 29 44 24 50 "
+                        "66 0F 29 7C 24 40 66 0F 29 74 24 30", 31) &&
+                    ValidateHotfixGuardDec2026(scanner, minimumGetter + 0x1F, false) &&
+                    MatchPattern(scanner, minimumGetter + 0x43,
+                        "F2 44 0F 10 81 38 04 00 00 F2 0F 10 81 90 04 00 00", 17);
+            }
+            if (function == ZoomFunction::RadiusUpdate)
+            {
+                return MatchPattern(scanner, address + 0x15D,
+                        "F2 0F 5C C2 F2 0F 10 A6 98 04 00 00 F2 0F 5C E2", 16) &&
+                    MatchPattern(scanner, address + 0x180,
+                        "F2 0F 11 64 24 28 F2 0F 11 44 24 20 66 0F 28 C3 66 0F 28 DE E8 ?? ?? ?? ??", 25) &&
+                    scanner.ResolveRelativeBranch(address + 0x194) != 0 &&
+                    MatchPattern(scanner, address + 0x20D,
+                        "F2 0F 11 B6 10 02 00 00 48 89 F1 E8 ?? ?? ?? ?? 0F 28 D0 "
+                        "F2 0F 10 86 98 04 00 00", 27) &&
+                    MatchPattern(scanner, address + 0x243, "F2 0F 11 86 10 02 00 00", 8) &&
+                    MatchPattern(scanner, address + 0x448,
+                        "F2 0F 11 B6 10 02 00 00 48 89 F1 E8 ?? ?? ?? ?? 66 0F 28 D0 "
+                        "F2 0F 10 86 98 04 00 00", 28) &&
+                    MatchPattern(scanner, address + 0x47B, "F2 0F 11 86 10 02 00 00", 8);
+            }
+            if (function == ZoomFunction::RadiusSmoothDamp)
+                return MatchPattern(scanner, address + 0x47, "F2 0F 5C E2", 4) &&
+                    MatchPattern(scanner, address + 0xD2,
+                        "F2 0F 11 2E F2 0F 58 E0 F2 0F 59 E7 F2 0F 58 E2 66 0F 28 C4", 20);
+            if (function == ZoomFunction::CollectAvatarState)
+                return ValidateHotfixGuardDec2026(scanner, address + 0x96, false) &&
+                    ValidateHotfixGuardDec2026(scanner, address + 0x177, false) &&
+                    ValidateHotfixGuardDec2026(scanner, address + 0x1C3, false) &&
+                    MatchPattern(scanner, address + 0x3D,
+                        "8A 86 C0 04 00 00 88 86 C1 04 00 00", 12) &&
+                    MatchPattern(scanner, address + 0x52,
+                        "48 8B 43 10 31 ED 48 85 C0 0F 84 ?? ?? ?? ?? 8A 80 3E 05 00 00 88 86 C0 04 00 00", 27) &&
+                    MatchPattern(scanner, address + 0x14D,
+                        "80 BE C1 04 00 00 00 75 0D 80 BE C0 04 00 00 01 0F 84 ?? ?? ?? ??", 22) &&
+                    MatchPattern(scanner, address + 0x310,
+                        "48 8B 43 10 48 85 C0 0F 84 ?? ?? ?? ?? "
+                        "80 B8 65 05 00 00 01 0F 85 ?? ?? ?? ?? "
+                        "80 B8 64 05 00 00 00 0F 85 ?? ?? ?? ?? "
+                        "48 B8 00 00 00 00 00 00 F0 3F", 49);
+            return true;
+        }
+
         const ResolvedSymbol &Symbol(const GenshinCameraBridge &bridge, ZoomFunction function)
         {
             switch (function)
@@ -65,6 +199,9 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
 
     bool ValidateZoomFunction(const PatternScanner &scanner, std::uintptr_t address, ZoomFunction function)
     {
+        if (IsDec2026ZoomFunction(scanner, address, function))
+            return ValidateZoomFunctionDec2026(scanner, address, function);
+
         const auto entryGuard = function == ZoomFunction::InputTick ? 0x57 :
             function == ZoomFunction::InputAdjust ? 0x1E : function == ZoomFunction::UpdateManualRatio ? 0x08 :
             function == ZoomFunction::ScriptedManualRatio ? 0x18 : function == ZoomFunction::DistanceLimit ? 0x12 :
@@ -228,6 +365,7 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
 
     bool InstallCameraZoomHooks(const PatternScanner &scanner, const GenshinCameraBridge &bridge, std::ostream &log)
     {
+        std::size_t dec2026Count = 0;
         for (const auto function : {ZoomFunction::InputTick, ZoomFunction::InputAdjust,
             ZoomFunction::UpdateManualRatio, ZoomFunction::ScriptedManualRatio, ZoomFunction::DistanceLimit,
             ZoomFunction::RadiusUpdate, ZoomFunction::RadiusSmoothDamp, ZoomFunction::CollectAvatarState})
@@ -238,27 +376,40 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
                 log << "Camera.ZoomLimits disabled: incomplete or unsupported native clamp layout.\n";
                 return false;
             }
+            if (IsDec2026ZoomFunction(scanner, symbol.address, function))
+                ++dec2026Count;
         }
-        if (scanner.ResolveRelativeBranch(bridge.zoomRadiusUpdate.address + 0x32E) != bridge.zoomRadiusSmoothDamp.address)
+        if (dec2026Count != 0 && dec2026Count != 8)
+        {
+            log << "Camera.ZoomLimits disabled: mixed layout profiles detected.\n";
+            return false;
+        }
+        const bool dec2026Layout = (dec2026Count == 8);
+        const std::size_t smoothCallOffset = dec2026Layout ? 0x194 : 0x32E;
+        const std::size_t smoothReturnOffset = dec2026Layout ? 0x199 : 0x333;
+        if (scanner.ResolveRelativeBranch(bridge.zoomRadiusUpdate.address + smoothCallOffset) != bridge.zoomRadiusSmoothDamp.address)
         {
             log << "Camera.ZoomLimits disabled: radius smoothing call relationship changed.\n";
             return false;
         }
 
         // Selection happens after ValidateZoomFunction() has passed for all
-        // required symbols. Both tables retain 13 entries and IFix checks.
-        const auto &sites = MatchPattern(scanner, bridge.inputZoomTick.address + 0x50B,
-            ZoomClampSitesNov2026[0].pattern, ZoomClampSitesNov2026[0].size)
-            ? ZoomClampSitesNov2026 : ZoomClampSites;
+        // required symbols. Every site keeps its exact pattern and IFix checks.
+        const std::span<const ZoomClampSite> sites = dec2026Layout
+            ? std::span<const ZoomClampSite>(ZoomClampSitesDec2026)
+            : (MatchPattern(scanner, bridge.inputZoomTick.address + 0x50B,
+                    ZoomClampSitesNov2026[0].pattern, ZoomClampSitesNov2026[0].size)
+                ? std::span<const ZoomClampSite>(ZoomClampSitesNov2026)
+                : std::span<const ZoomClampSite>(ZoomClampSites));
         constexpr std::size_t stride = 64;
-        constexpr std::size_t codeSize = stride * ZoomClampSites.size();
+        const std::size_t codeSize = stride * sites.size();
         auto *code = static_cast<std::uint8_t *>(VirtualAlloc(nullptr, codeSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
         if (!code)
         {
             log << "Camera.ZoomLimits disabled: detour allocation failed.\n";
             return false;
         }
-        std::array<std::uintptr_t, ZoomClampSites.size()> targets{};
+        std::vector<std::uintptr_t> targets(sites.size(), 0);
         std::size_t created = 0;
         try
         {
@@ -269,7 +420,7 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
                 if (site.function == ZoomFunction::RadiusSmoothDamp)
                 {
                     const auto stub = MakeScopedZoomClampDetour(site, targets[i] + site.size,
-                        bridge.zoomRadiusUpdate.address + 0x333, 0);
+                        bridge.zoomRadiusUpdate.address + smoothReturnOffset, 0);
                     std::memcpy(code + i * stride, stub.data(), stub.size());
                 }
                 else
@@ -300,7 +451,7 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             }
             HookManager::Enable(targets);
             // 与现有 Hook 一样常驻进程；已启用的跳转必须始终拥有有效的代码存储。
-            log << "Camera.ZoomLimits enabled: " << ZoomClampSites.size()
+            log << "Camera.ZoomLimits enabled: " << sites.size()
                 << " native limit/reset sites bypassed; final distance and manual ratio preserved.\n";
             return true;
         }

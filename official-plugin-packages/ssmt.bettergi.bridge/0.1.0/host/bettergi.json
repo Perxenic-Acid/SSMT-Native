@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "processes": [
+    "YuanShen.exe",
+    "GenshinImpact.exe",
+    "Genshin.exe"
+  ],
+  "dependency": "bettergi",
+  "executable": "BetterGI.exe",
+  "configPath": "User/config.json",
+  "logDir": "log"
+}

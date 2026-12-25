@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 2,
+  "id": "ssmt.bettergi.bridge",
+  "name": "BetterGI Bridge",
+  "version": "0.1.0",
+  "author": "SSMT",
+  "compatibility": {
+    "ssmt": ">=4.2.2",
+    "platforms": [
+      "windows-x64"
+    ],
+    "games": [
+      "GIMI"
+    ],
+    "pluginApi": ">=1.1.0 <2.0.0"
+  },
+  "contributions": {
+    "backend": {
+      "executable": "backend/ssmt-bettergi-backend.exe",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "methods": [
+        "status.read",
+        "settings.read",
+        "settings.save",
+        "action.launch"
+      ],
+      "events": [
+        "launch.describe",
+        "launch.prepare",
+        "launch.commit",
+        "launch.cancel",
+        "cancel",
+        "disabled",
+        "recover"
+      ]
+    },
+    "pages": [
+      {
+        "kind": "static",
+        "id": "settings",
+        "title": "BetterGI",
+        "path": "ui/index.html"
+      }
+    ]
+  },
+  "externalDependencies": [
+    {
+      "id": "bettergi",
+      "type": "directory",
+      "downloadUrl": "https://github.com/babalae/better-genshin-impact/releases",
+      "downloadHint": "下载并解压 BetterGI（更好的原神），选择包含 BetterGI.exe 的目录。",
+      "requiredFiles": [
+        "BetterGI.exe"
+      ]
+    }
+  ],
+  "permissions": [
+    "process.spawn",
+    "process.observe",
+    "game.launch",
+    "filesystem.read",
+    "filesystem.write"
+  ]
+}

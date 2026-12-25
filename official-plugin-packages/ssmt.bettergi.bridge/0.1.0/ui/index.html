@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BetterGI</title>
+<style>
+:root{color-scheme:dark;font:14px/1.6 system-ui,-apple-system,sans-serif;background:#151922;color:#e7eaf0}
+*{box-sizing:border-box}
+body{max-width:780px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-size:22px;font-weight:700}
+p{margin:0;color:#b8c0d0}
+.card{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.10);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:12px;font-weight:600;color:#9aa6bc}
+input[type="text"],input[type="number"],select{width:100%;padding:8px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#eef2f8;font:inherit}
+.check{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+button{padding:8px 16px;border:1px solid rgba(255,255,255,.14);border-radius:7px;background:rgba(255,255,255,.08);color:#eef2f8;font-weight:600;cursor:pointer}
+button.primary{background:#90b9ff;border-color:#90b9ff;color:#101928}
+button:disabled{opacity:.5;cursor:not-allowed}
+#status,#notice{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.ok{color:#8be2a8}
+.warn{color:#f5c87a}
+.error{color:#ffb6b6}
+.hidden{display:none}
+</style>
+
+<h1>BetterGI Bridge</h1>
+<p>在插件详情的外部资源中选择包含 <code>BetterGI.exe</code> 的解压目录。通过 SSMT 启动原神时可按配置自动拉起 BetterGI，且不会侵入游戏目录或注入 DLL。</p>
+
+<section class="card">
+  <div class="row">
+    <strong>运行状态</strong>
+    <div class="actions">
+      <button id="refresh">检查状态</button>
+      <button id="launchNow" class="primary">立即启动 BetterGI</button>
+    </div>
+  </div>
+  <div id="status" role="status">正在检查…</div>
+  <div id="notice" class="warn hidden"></div>
+</section>
+
+<section class="card">
+  <strong>联动启动设置</strong>
+  <label class="check">
+    <input id="autoLaunch" type="checkbox">
+    <span>启动原神时自动拉起 BetterGI</span>
+  </label>
+
+  <div class="field">
+    <label for="mode">启动模式</label>
+    <select id="mode">
+      <option value="start">自动开启截图器（start，推荐）</option>
+      <option value="gui">仅打开 BetterGI 主窗口</option>
+      <option value="startOneDragon">启动一条龙（startOneDragon）</option>
+      <option value="startGroups">启动指定调度组（--startGroups）</option>
+    </select>
+  </div>
+
+  <div class="field hidden" id="oneDragonField">
+    <label for="oneDragonConfig">一条龙配置名称（可选，留空使用默认配置）</label>
+    <input id="oneDragonConfig" type="text" placeholder="例如：每日一条龙">
+  </div>
+
+  <div class="field hidden" id="groupsField">
+    <label for="groupNames">调度组名称（多个组用逗号或换行分隔）</label>
+    <input id="groupNames" type="text" placeholder="例如：日常组, 采集组">
+  </div>
+
+  <div class="field">
+    <label for="delaySeconds">启动延迟（秒，0-60；等待原神与 3Dmigoto 初始化后再拉起）</label>
+    <input id="delaySeconds" type="number" min="0" max="60" step="1" value="5">
+  </div>
+
+  <label class="check">
+    <input id="skipIfRunning" type="checkbox">
+    <span>若检测到 BetterGI 已在运行则跳过重复启动</span>
+  </label>
+
+  <div class="actions">
+    <button id="save" class="primary">保存设置</button>
+    <span id="saveMsg"></span>
+  </div>
+</section>
+
+<script type="module">
+let sequence = 0;
+const pending = new Map();
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.data?.type !== 'ssmt:capability-response' || event.data.protocolVersion !== 1) return;
+  const task = pending.get(event.data.requestId);
+  if (!task) return;
+  clearTimeout(task.timer);
+  pending.delete(event.data.requestId);
+  event.data.ok ? task.resolve(event.data.value) : task.reject(Error(event.data.errorMessage || '插件调用失败'));
+});
+
+function call(method, payload = null) {
+  return new Promise((resolve, reject) => {
+    const requestId = `bettergi-${++sequence}`;
+    const timer = setTimeout(() => {
+      pending.delete(requestId);
+      reject(Error('宿主响应超时'));
+    }, 125000);
+    pending.set(requestId, { resolve, reject, timer });
+    parent.postMessage({
+      type: 'ssmt:capability-request',
+      protocolVersion: 1,
+      requestId,
+      capability: 'plugin.backend.request',
+      payload: { method, payload },
+    }, '*');
+  });
+}
+
+const el = id => document.getElementById(id);
+const statusEl = el('status');
+const noticeEl = el('notice');
+const saveMsgEl = el('saveMsg');
+const autoLaunchEl = el('autoLaunch');
+const modeEl = el('mode');
+const oneDragonField = el('oneDragonField');
+const oneDragonEl = el('oneDragonConfig');
+const groupsField = el('groupsField');
+const groupNamesEl = el('groupNames');
+const delayEl = el('delaySeconds');
+const skipEl = el('skipIfRunning');
+const refreshBtn = el('refresh');
+const launchBtn = el('launchNow');
+const saveBtn = el('save');
+
+function syncModeVisibility() {
+  oneDragonField.classList.toggle('hidden', modeEl.value !== 'startOneDragon');
+  groupsField.classList.toggle('hidden', modeEl.value !== 'startGroups');
+}
+modeEl.addEventListener('change', syncModeVisibility);
+
+function applySettings(s) {
+  autoLaunchEl.checked = Boolean(s.autoLaunch);
+  modeEl.value = s.mode || 'start';
+  oneDragonEl.value = s.oneDragonConfig || '';
+  groupNamesEl.value = Array.isArray(s.groupNames) ? s.groupNames.join(', ') : '';
+  delayEl.value = String(Number.isFinite(s.delaySeconds) ? s.delaySeconds : 5);
+  skipEl.checked = Boolean(s.skipIfRunning);
+  syncModeVisibility();
+}
+
+function collectSettings() {
+  const groups = groupNamesEl.value.split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  const delay = Math.max(0, Math.min(60, Number.parseInt(delayEl.value || '0', 10) || 0));
+  return {
+    autoLaunch: autoLaunchEl.checked,
+    mode: modeEl.value,
+    oneDragonConfig: oneDragonEl.value.trim(),
+    groupNames: groups,
+    delaySeconds: delay,
+    skipIfRunning: skipEl.checked,
+  };
+}
+
+async function refresh() {
+  refreshBtn.disabled = true;
+  launchBtn.disabled = true;
+  try {
+    const v = await call('status.read');
+    if (v.settings) applySettings(v.settings);
+    statusEl.className = v.ready ? 'ok' : 'error';
+    if (v.ready) {
+      const runState = v.running ? '运行中' : '未运行';
+      statusEl.textContent = `资源目录已就绪：${v.path}\nBetterGI 进程状态：${runState}`;
+      launchBtn.disabled = false;
+    } else {
+      statusEl.textContent = `资源尚未就绪：${v.error || '请在外部资源中选择 BetterGI 目录'}`;
+    }
+    if (v.bettergiConfig?.linkedStartEnabled === true) {
+      noticeEl.textContent = '提示：检测到 BetterGI 配置中开启了「联动启动原神」(linkedStartEnabled=true)。由 SSMT 启动原神时建议在 BetterGI 内关闭该选项，或保持启动延迟 ≥ 5 秒，以免 BetterGI 重复拉起未注入 3Dmigoto 的游戏进程。';
+      noticeEl.classList.remove('hidden');
+    } else {
+      noticeEl.classList.add('hidden');
+    }
+  } catch (err) {
+    statusEl.className = 'error';
+    statusEl.textContent = String(err);
+  } finally {
+    refreshBtn.disabled = false;
+  }
+}
+
+saveBtn.addEventListener('click', async () => {
+  saveBtn.disabled = true;
+  saveMsgEl.className = '';
+  saveMsgEl.textContent = '保存中…';
+  try {
+    const saved = await call('settings.save', collectSettings());
+    applySettings(saved);
+    saveMsgEl.className = 'ok';
+    saveMsgEl.textContent = '已保存';
+  } catch (err) {
+    saveMsgEl.className = 'error';
+    saveMsgEl.textContent = String(err);
+  } finally {
+    saveBtn.disabled = false;
+  }
+});
+
+launchBtn.addEventListener('click', async () => {
+  launchBtn.disabled = true;
+  try {
+    await call('action.launch', {});
+    await refresh();
+  } catch (err) {
+    statusEl.className = 'error';
+    statusEl.textContent = `启动失败：${err}`;
+  } finally {
+    launchBtn.disabled = false;
+  }
+});
+
+refreshBtn.addEventListener('click', refresh);
+await refresh();
+</script>
+</html>
