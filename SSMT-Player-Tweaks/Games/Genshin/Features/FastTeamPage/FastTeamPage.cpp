@@ -27,10 +27,18 @@ namespace SSMT::Tweaks::Genshin::FastTeamPage
         // The extended new signature must independently resolve uniquely.
         if (!checkCanEnter)
         {
-            auto alternative = ResolveSymbol(patternScanner,
+            auto nov2026 = ResolveSymbol(patternScanner,
                 Patterns::CheckCanEnterNov2026, ResolverKind::Direct);
-            log << "FastTeamPage CheckCanEnter: legacy candidates=" << checkCanEnter.candidates
-                << ", nov2026 candidates=" << alternative.candidates
+            auto alternative = nov2026;
+            if (!alternative && alternative.candidates == 0)
+            {
+                alternative = ResolveSymbol(patternScanner,
+                    Patterns::CheckCanEnterDec2026, ResolverKind::Direct);
+            }
+            log << "FastTeamPage CheckCanEnter: legacy raw=" << checkCanEnter.candidates
+                << ", nov2026 raw=" << nov2026.candidates
+                << ", selected raw=" << alternative.candidates
+                << ", validated=" << alternative.validatedCandidates
                 << ", result=" << alternative.validation << '\n';
             checkCanEnter = alternative;
         }

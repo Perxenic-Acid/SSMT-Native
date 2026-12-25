@@ -15,6 +15,7 @@ namespace SSMT::Tweaks
         std::uintptr_t address = 0;
         ResolverKind kind = ResolverKind::Direct;
         std::size_t candidates = 0;
+        std::size_t validatedCandidates = 0;
         std::string validation;
 
         explicit operator bool() const { return address != 0; }

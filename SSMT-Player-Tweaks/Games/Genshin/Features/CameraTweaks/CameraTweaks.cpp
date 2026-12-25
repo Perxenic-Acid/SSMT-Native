@@ -16,15 +16,19 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
     namespace
     {
         using SetFovFn = std::int32_t (*)(void *, float);
+        using SetFovDec2026Fn = void (*)(void *, float);
         using UpdateViewFn = void (*)(void *);
         using BlenderTickFn = void (*)(void *, float);
         using PlayerPerspectiveFn = void *(*)(void *, float, void *);
+        using PlayerPerspectiveDec2026Fn = void (*)(void *, float);
         using EventCameraFn = bool (*)(void *, void *);
 
         SetFovFn originalSetFov = nullptr;
+        SetFovDec2026Fn originalSetFovDec2026 = nullptr;
         UpdateViewFn originalUpdateView = nullptr;
         BlenderTickFn originalBlenderTick = nullptr;
         PlayerPerspectiveFn originalPlayerPerspective = nullptr;
+        PlayerPerspectiveDec2026Fn originalPlayerPerspectiveDec2026 = nullptr;
         EventCameraFn originalEventCamera = nullptr;
         CameraPolicyConfig cameraConfig{};
         GenshinCameraBridge cameraBridge{};
@@ -41,7 +45,7 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             return GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) != 0;
         }
 
-        std::int32_t HookedSetFov(void *camera, float incoming)
+        float ComputeHookedFov(void *camera, float incoming)
         {
             thread_local std::array<FovTransitionState, 4> transitions{};
             thread_local std::uint64_t lastCutsceneCheck = 0;
@@ -76,9 +80,20 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
                 .cutscene = cutsceneActive,
                 .ui = cameraConfig.restoreInUi && UiRequested(),
             };
-            const float output = ResolveCameraFov(incoming, camera, context,
+            return ResolveCameraFov(incoming, camera, context,
                 cameraConfig, now, *transition);
+        }
+
+        std::int32_t HookedSetFov(void *camera, float incoming)
+        {
+            const float output = ComputeHookedFov(camera, incoming);
             return originalSetFov ? originalSetFov(camera, output) : 0;
+        }
+
+        void HookedSetFovDec2026(void *camera, float incoming)
+        {
+            const float output = ComputeHookedFov(camera, incoming);
+            if (originalSetFovDec2026) originalSetFovDec2026(camera, output);
         }
 
         void HookedUpdateView(void *state)
@@ -119,6 +134,12 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
         {
             return originalPlayerPerspective
                 ? originalPlayerPerspective(object, 1.0f, context) : nullptr;
+        }
+
+        void HookedPlayerPerspectiveDec2026(void *object, float /*value*/)
+        {
+            if (originalPlayerPerspectiveDec2026)
+                originalPlayerPerspectiveDec2026(object, 1.0f);
         }
 
         bool HookedEventCamera(void *object, void *context)
@@ -162,6 +183,12 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             {
                 log << "Camera.SetFov disabled: cutscene state resolver unavailable.\n";
             }
+            else if (cameraBridge.setFovVoidAbi)
+            {
+                TryInstall(log, "SetFov", cameraBridge.setFov,
+                    reinterpret_cast<void *>(&HookedSetFovDec2026),
+                    reinterpret_cast<void **>(&originalSetFovDec2026));
+            }
             else
             {
                 TryInstall(log, "SetFov", cameraBridge.setFov,
@@ -179,9 +206,18 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
                 reinterpret_cast<void **>(&originalBlenderTick));
         if (config.disableCharacterFade)
         {
-            TryInstall(log, "CharacterFade", cameraBridge.playerPerspective,
-                reinterpret_cast<void *>(&HookedPlayerPerspective),
-                reinterpret_cast<void **>(&originalPlayerPerspective));
+            if (cameraBridge.playerPerspectiveVoidAbi)
+            {
+                TryInstall(log, "CharacterFade", cameraBridge.playerPerspective,
+                    reinterpret_cast<void *>(&HookedPlayerPerspectiveDec2026),
+                    reinterpret_cast<void **>(&originalPlayerPerspectiveDec2026));
+            }
+            else
+            {
+                TryInstall(log, "CharacterFade", cameraBridge.playerPerspective,
+                    reinterpret_cast<void *>(&HookedPlayerPerspective),
+                    reinterpret_cast<void **>(&originalPlayerPerspective));
+            }
             InstallSceneCameraFadeHook(scanner, cameraBridge.sceneCameraFade, log);
         }
         if (config.disableEventCameraMovement)

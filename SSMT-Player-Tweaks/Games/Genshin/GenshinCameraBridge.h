@@ -29,6 +29,8 @@ namespace SSMT::Tweaks::Genshin
         ResolvedSymbol getActive;
         std::size_t blenderDurationIndex = 24;
         std::size_t blenderElapsedIndex = 25;
+        bool playerPerspectiveVoidAbi = false;
+        bool setFovVoidAbi = false;
 
         [[nodiscard]] bool SupportsCutsceneState() const;
         [[nodiscard]] std::optional<bool> IsCutsceneActive() const;

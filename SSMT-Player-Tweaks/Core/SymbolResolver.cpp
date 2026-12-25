@@ -29,6 +29,7 @@ namespace SSMT::Tweaks
             result.address = target;
         }
 
+        result.validatedCandidates = validated;
         if (validated != 1)
         {
             result.address = 0;

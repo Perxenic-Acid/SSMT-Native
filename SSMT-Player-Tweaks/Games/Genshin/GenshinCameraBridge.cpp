@@ -93,6 +93,42 @@ namespace SSMT::Tweaks::Genshin
             return scanner.MatchBytes(target, isActivePrologue, sizeof(isActivePrologue));
         }
 
+        bool ValidateEventCameraDec2026(const PatternScanner &scanner, std::uintptr_t address)
+        {
+            // Verify downstream execution call site (+0x196..+0x1B5) and AL=1 return epilogue:
+            // mov rcx, rsi; mov rdx, rax; mov r8d, 5; call Execute; mov al, 1; add rsp, 0x38; pops; ret
+            static constexpr std::uint8_t preCall[] = {
+                0x48, 0x89, 0xF1, 0x48, 0x89, 0xC2, 0x41, 0xB8, 0x05, 0x00, 0x00, 0x00,
+            };
+            static constexpr std::uint8_t postCall[] = {
+                0xB0, 0x01, 0x48, 0x83, 0xC4, 0x38, 0x5B, 0x5D, 0x5F, 0x5E, 0x41, 0x5E, 0x41, 0x5F, 0xC3,
+            };
+            if (!scanner.MatchBytes(address + 0x196, preCall, sizeof(preCall)) ||
+                !scanner.MatchBytes(address + 0x1A7, postCall, sizeof(postCall)))
+                return false;
+
+            const auto execTarget = scanner.ResolveRelativeBranch(address + 0x1A2);
+            if (!execTarget) return false;
+            static constexpr std::uint8_t execPrologue[] = {
+                0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+                0x56, 0x57, 0x55, 0x53, 0xB8, 0xA8, 0x1B, 0x00, 0x00, 0xE8,
+            };
+            static constexpr std::uint8_t execSubRsp[] = {0x48, 0x29, 0xC4};
+            return scanner.MatchBytes(execTarget, execPrologue, sizeof(execPrologue)) &&
+                scanner.MatchBytes(execTarget + 0x16, execSubRsp, sizeof(execSubRsp));
+        }
+
+        bool IsSetFovDec2026VoidAbi(const PatternScanner &scanner, std::uintptr_t address)
+        {
+            // Dec2026 Camera::SetFov tail: writes [rbx+0xA58] and [rbx+0xEC0]=0x0101, returns void.
+            static constexpr std::uint8_t dec2026Tail[] = {
+                0xF3, 0x0F, 0x11, 0x83, 0x58, 0x0A, 0x00, 0x00,
+                0x66, 0xC7, 0x83, 0xC0, 0x0E, 0x00, 0x00, 0x01, 0x01,
+                0x48, 0x83, 0xC4, 0x60, 0x5B, 0xC3,
+            };
+            return scanner.MatchBytes(address + 0xC3, dec2026Tail, sizeof(dec2026Tail));
+        }
+
         ResolvedSymbol ResolveWithFallback(
             const PatternScanner &scanner,
             std::string_view primary,
@@ -109,7 +145,8 @@ namespace SSMT::Tweaks::Genshin
         void LogSymbol(std::ostream &log, const char *name,
             const ResolvedSymbol &symbol, const PatternScanner &scanner)
         {
-            log << "Camera." << name << " candidates=" << symbol.candidates
+            log << "Camera." << name << " raw=" << symbol.candidates
+                << " validated=" << symbol.validatedCandidates
                 << " validation=" << symbol.validation;
             if (symbol) log << " RVA=0x" << std::hex
                 << symbol.address - scanner.BaseAddress() << std::dec;
@@ -202,6 +239,8 @@ namespace SSMT::Tweaks::Genshin
         if (config.customFov)
         {
             bridge.setFov = ResolveSymbol(scanner, Patterns::ChangeFov, ResolverKind::Direct);
+            if (bridge.setFov && IsSetFovDec2026VoidAbi(scanner, bridge.setFov.address))
+                bridge.setFovVoidAbi = true;
             LogSymbol(log, "SetFov", bridge.setFov, scanner);
             if (config.preserveCutsceneFov)
             {
@@ -241,9 +280,15 @@ namespace SSMT::Tweaks::Genshin
         }
         if (config.disableCharacterFade)
         {
-            bridge.playerPerspective = ResolveWithFallback(scanner,
-                Patterns::PlayerPerspective, Patterns::PlayerPerspectiveDec2026,
-                ResolverKind::RelativeBranch);
+            bridge.playerPerspective = ResolveSymbol(scanner,
+                Patterns::PlayerPerspective, ResolverKind::RelativeBranch);
+            if (!bridge.playerPerspective && bridge.playerPerspective.candidates == 0)
+            {
+                bridge.playerPerspective = ResolveSymbol(scanner,
+                    Patterns::PlayerPerspectiveDec2026, ResolverKind::RelativeBranch);
+                if (bridge.playerPerspective)
+                    bridge.playerPerspectiveVoidAbi = true;
+            }
             LogSymbol(log, "PlayerPerspective", bridge.playerPerspective, scanner);
             bridge.sceneCameraFade = ResolveWithFallback(scanner,
                 Patterns::SceneCameraFade, Patterns::SceneCameraFadeDec2026,
@@ -253,6 +298,11 @@ namespace SSMT::Tweaks::Genshin
         if (config.disableEventCameraMovement)
         {
             bridge.eventCamera = ResolveSymbol(scanner, Patterns::EventCamera, ResolverKind::Direct);
+            if (!bridge.eventCamera && bridge.eventCamera.candidates == 0)
+            {
+                bridge.eventCamera = ResolveSymbol(scanner, Patterns::EventCameraDec2026,
+                    ResolverKind::Direct, ValidateEventCameraDec2026);
+            }
             LogSymbol(log, "EventCamera", bridge.eventCamera, scanner);
         }
         return bridge;
