@@ -1,0 +1,7 @@
+{
+  "publish": true,
+  "sourcePaths": [
+    "SSMT-Player-Tweaks",
+    "crates/player-tweaks-backend"
+  ]
+}
