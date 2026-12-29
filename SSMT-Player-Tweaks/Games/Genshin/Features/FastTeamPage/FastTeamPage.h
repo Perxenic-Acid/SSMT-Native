@@ -6,6 +6,7 @@
 namespace SSMT::Tweaks
 {
     class PatternScanner;
+    struct ResolvedSymbol;
 } // namespace SSMT::Tweaks::Genshin
 
 namespace SSMT::Tweaks::Genshin::FastTeamPage
@@ -17,4 +18,6 @@ namespace SSMT::Tweaks::Genshin::FastTeamPage
     );
 
     void HookedOpenTeam();
+    ResolvedSymbol ResolveTeamCountdown(const PatternScanner &scanner, std::uintptr_t checkCanEnter);
+    void AdvanceTeamCountdown(void *iterator) noexcept;
 } // namespace SSMT::tweaks::Genshin::FastTeamPage

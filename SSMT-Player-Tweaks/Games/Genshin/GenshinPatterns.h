@@ -197,6 +197,11 @@ namespace SSMT::Tweaks::Genshin::Patterns
         "56 57 48 83 EC 58 0F 29 74 24 40 48 89 D6 48 89 CF "
         "80 3D ?? ?? ?? ?? 01 0F 84 ?? ?? ?? ?? 8B 86 CC 04 00 00";
 
+    inline constexpr std::string_view ZoomDistanceTickDec2026 =
+        "41 56 56 57 53 48 81 EC A8 01 00 00 "
+        "66 44 0F 29 AC 24 90 01 00 00 66 44 0F 29 A4 24 80 01 00 00 "
+        "66 44 0F 29 9C 24 70 01 00 00";
+
     inline constexpr std::string_view ZoomRadiusUpdateDec2026 =
         "56 57 53 48 83 EC 60 66 0F 29 74 24 50 4C 89 C6 "
         "80 3D ?? ?? ?? ?? 01 0F 84 ?? ?? ?? ?? "
@@ -257,12 +262,11 @@ namespace SSMT::Tweaks::Genshin::Patterns
         "48 8B 0D ?? ?? ?? ?? 80 B9 C7 00 00 00 00 "
         "0F 84 95 00 00 00 48 8B 05 ?? ?? ?? ?? 48 8D 4C 24 28";
 
-    inline constexpr std::string_view OpenTeamPageDec2026 =
-        "56 57 53 48 83 EC 20 89 CB "
-        "80 3D ?? ?? ?? ?? 00 74 43 "
-        "80 3D ?? ?? ?? ?? 01 74 4D "
-        "84 DB 0F 84 ?? ?? ?? ?? "
-        "48 8B 0D ?? ?? ?? ?? 80 B9 C7 00 00 00 00 74";
+    // 配队等待协程。只加速已开始的等待，由游戏检查当前状态并选择页面。
+    inline constexpr std::string_view TeamCountdownDec2026 =
+        "56 57 53 48 83 EC 40 0F 29 74 24 30 48 89 CE "
+        "80 3D ?? ?? ?? ?? 00 0F 84 ?? ?? ?? ?? "
+        "8B 46 20 48 8B 7E 10 83 F8 01 0F 84 C9 00 00 00 85 C0 0F 85";
 
     inline constexpr std::string_view OpenTeamDec2026 =
         "48 83 EC 28 80 3D ?? ?? ?? ?? 01 74 ?? "

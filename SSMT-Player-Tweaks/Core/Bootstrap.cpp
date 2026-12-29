@@ -73,6 +73,8 @@ namespace SSMT::Tweaks
 
             PatternScanner patternScanner(
                 gameModule);
+            // 节信息只属于本次游戏启动，复用同一输出流以保留写入顺序。
+            patternScanner.DumpSections(log);
 
             switch (gameType)
             {

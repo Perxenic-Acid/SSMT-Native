@@ -208,9 +208,21 @@ namespace SSMT::Tweaks::Genshin
             bridge.scriptedManualLocateRatio = ResolveWithFallback(scanner,
                 Patterns::ScriptedManualLocateRatio, Patterns::ScriptedManualLocateRatioDec2026,
                 ResolverKind::Direct, ValidateScriptedRatio);
-            bridge.zoomDistanceLimit = ResolveWithFallback(scanner,
-                Patterns::ZoomDistanceLimit, Patterns::ZoomDistanceLimitDec2026,
+            bridge.zoomDistanceLimit = ResolveSymbol(scanner, Patterns::ZoomDistanceLimit,
                 ResolverKind::Direct, ValidateDistanceLimit);
+            if (bridge.zoomDistanceLimit.candidates == 0)
+            {
+                bridge.zoomDistanceLimit = ResolveSymbol(scanner, Patterns::ZoomDistanceLimitDec2026,
+                    ResolverKind::Direct, ValidateDistanceLimit);
+                if (bridge.zoomDistanceLimit)
+                {
+                    bridge.zoomDistanceTick = ResolveSymbol(scanner, Patterns::ZoomDistanceTickDec2026,
+                        ResolverKind::Direct, [](const PatternScanner &s, std::uintptr_t address) {
+                            return CameraTweaks::ValidateZoomFunction(s, address, ZoomFunction::DistanceTick);
+                        });
+                    LogSymbol(log, "ZoomDistanceTick", bridge.zoomDistanceTick, scanner);
+                }
+            }
             bridge.zoomRadiusUpdate = ResolveWithFallback(scanner,
                 Patterns::ZoomRadiusUpdate, Patterns::ZoomRadiusUpdateDec2026,
                 ResolverKind::Direct, ValidateRadiusUpdate);

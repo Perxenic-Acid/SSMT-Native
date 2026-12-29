@@ -10,7 +10,7 @@ namespace SSMT::Tweaks::Genshin { struct GenshinCameraBridge; }
 
 namespace SSMT::Tweaks::Genshin::CameraTweaks
 {
-    enum class ZoomFunction { InputTick, InputAdjust, UpdateManualRatio, ScriptedManualRatio, DistanceLimit, RadiusUpdate, RadiusSmoothDamp, CollectAvatarState };
+    enum class ZoomFunction { InputTick, InputAdjust, UpdateManualRatio, ScriptedManualRatio, DistanceLimit, RadiusUpdate, RadiusSmoothDamp, CollectAvatarState, DistanceTick };
 
     struct ZoomClampSite
     {
@@ -73,10 +73,8 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
         return sites;
     }();
 
-    // 2026-12-21 Bilibili executable (SHA-256 b77b586d...9f7645e).
-    // All 12 clamp/reset sites across the 8 verified functions use exact
-    // on-disk patterns, RIP-relative 1.0 double checks, and IFix guards.
-    inline constexpr std::array<ZoomClampSite, 12> ZoomClampSitesDec2026{{
+    // 2026-12-21 B 服。Tick 在半径更新后还有一次内联的距离限制。
+    inline constexpr std::array<ZoomClampSite, 13> ZoomClampSitesDec2026{{
         {ZoomFunction::InputTick, "InitialRatio", 0x106C, 0x16, 0, 6,
             "F2 0F 10 05 ?? ?? ?? ?? 66 0F 2E F0 77 08 F2 0F 5F FE 66 0F 28 C7", true, 0x105F},
         {ZoomFunction::InputTick, "InputRatio", 0x4A8, 0x1A, 8, 1,
@@ -101,6 +99,8 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             "66 0F 2E E0 77 08 F2 0F 5F EC 66 0F 28 C5", false, 0x4B},
         {ZoomFunction::CollectAvatarState, "PreserveManualRatio", 0x341, 7, 0, 0,
             "48 89 86 48 04 00 00", false, 0x13, false, true},
+        {ZoomFunction::DistanceTick, "TickFinalDistance", 0x41F, 0x0E, 0, 6,
+            "66 0F 2E F0 77 08 F2 0F 5F D6 66 0F 28 C2", false, 0x412},
     }};
 
     bool ValidateZoomFunction(const PatternScanner &scanner, std::uintptr_t address, ZoomFunction function);

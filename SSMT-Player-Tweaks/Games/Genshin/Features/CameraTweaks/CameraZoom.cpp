@@ -57,9 +57,9 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             return scanner.IsReadableAddress(flag) && *reinterpret_cast<const std::uint8_t *>(flag) == 0;
         }
 
-        bool IsDec2026ZoomFunction(const PatternScanner &scanner, std::uintptr_t address, ZoomFunction function)
+        constexpr std::size_t Dec2026EntryGuard(ZoomFunction function)
         {
-            const std::size_t entryGuard =
+            return function == ZoomFunction::DistanceTick ? 0x66 :
                 function == ZoomFunction::InputTick ? 0x54 :
                 function == ZoomFunction::InputAdjust ? 0x2F :
                 function == ZoomFunction::UpdateManualRatio ? 0x0D :
@@ -67,19 +67,16 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
                 function == ZoomFunction::DistanceLimit ? 0x11 :
                 function == ZoomFunction::RadiusUpdate ? 0x10 :
                 function == ZoomFunction::RadiusSmoothDamp ? 0x3A : 0x13;
-            return MatchPattern(scanner, address + entryGuard, "80 3D ?? ?? ?? ?? 01", 7);
+        }
+
+        bool IsDec2026ZoomFunction(const PatternScanner &scanner, std::uintptr_t address, ZoomFunction function)
+        {
+            return MatchPattern(scanner, address + Dec2026EntryGuard(function), "80 3D ?? ?? ?? ?? 01", 7);
         }
 
         bool ValidateZoomFunctionDec2026(const PatternScanner &scanner, std::uintptr_t address, ZoomFunction function)
         {
-            const std::size_t entryGuard =
-                function == ZoomFunction::InputTick ? 0x54 :
-                function == ZoomFunction::InputAdjust ? 0x2F :
-                function == ZoomFunction::UpdateManualRatio ? 0x0D :
-                function == ZoomFunction::ScriptedManualRatio ? 0x15 :
-                function == ZoomFunction::DistanceLimit ? 0x11 :
-                function == ZoomFunction::RadiusUpdate ? 0x10 :
-                function == ZoomFunction::RadiusSmoothDamp ? 0x3A : 0x13;
+            const auto entryGuard = Dec2026EntryGuard(function);
             const bool shortEntry = (function == ZoomFunction::UpdateManualRatio ||
                 function == ZoomFunction::ScriptedManualRatio);
             if (!ValidateHotfixGuardDec2026(scanner, address + entryGuard, shortEntry)) return false;
@@ -143,6 +140,16 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
                     MatchPattern(scanner, minimumGetter + 0x43,
                         "F2 44 0F 10 81 38 04 00 00 F2 0F 10 81 90 04 00 00", 17);
             }
+            if (function == ZoomFunction::DistanceTick)
+                return ValidateHotfixGuardDec2026(scanner, address + 0x342, false) &&
+                    MatchPattern(scanner, address + 0x330,
+                        "48 89 F9 66 0F 28 CE 49 89 F0 49 89 D9 E8 ?? ?? ?? ??", 18) &&
+                    MatchPattern(scanner, address + 0x3E7,
+                        "80 7F 6C 00 75 48 80 BE FA 04 00 00 00 75 3F "
+                        "F2 0F 10 B6 10 02 00 00 48 89 F1 E8 ?? ?? ?? ?? "
+                        "66 0F 28 D0 F2 0F 10 86 98 04 00 00", 43) &&
+                    MatchPattern(scanner, address + 0x42D,
+                        "F2 0F 11 86 10 02 00 00 48 89 F9 48 89 F2 49 89 D8", 17);
             if (function == ZoomFunction::RadiusUpdate)
             {
                 return MatchPattern(scanner, address + 0x15D,
@@ -190,6 +197,7 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             case ZoomFunction::UpdateManualRatio: return bridge.updateManualLocateRatio;
             case ZoomFunction::ScriptedManualRatio: return bridge.scriptedManualLocateRatio;
             case ZoomFunction::DistanceLimit: return bridge.zoomDistanceLimit;
+            case ZoomFunction::DistanceTick: return bridge.zoomDistanceTick;
             case ZoomFunction::RadiusUpdate: return bridge.zoomRadiusUpdate;
             case ZoomFunction::RadiusSmoothDamp: return bridge.zoomRadiusSmoothDamp;
             default: return bridge.zoomCollectAvatarState;
@@ -201,6 +209,7 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
     {
         if (IsDec2026ZoomFunction(scanner, address, function))
             return ValidateZoomFunctionDec2026(scanner, address, function);
+        if (function == ZoomFunction::DistanceTick) return false;
 
         const auto entryGuard = function == ZoomFunction::InputTick ? 0x57 :
             function == ZoomFunction::InputAdjust ? 0x1E : function == ZoomFunction::UpdateManualRatio ? 0x08 :
@@ -385,6 +394,19 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             return false;
         }
         const bool dec2026Layout = (dec2026Count == 8);
+        if (dec2026Layout)
+        {
+            // 必须是同一半径更新函数、同一最小距离来源，不能单靠相同的比较指令判断。
+            const auto tick = bridge.zoomDistanceTick.address;
+            if (!tick || !ValidateZoomFunction(scanner, tick, ZoomFunction::DistanceTick) ||
+                scanner.ResolveRelativeBranch(tick + 0x33D) != bridge.zoomRadiusUpdate.address ||
+                scanner.ResolveRelativeBranch(tick + 0x401) !=
+                    scanner.ResolveRelativeBranch(bridge.zoomDistanceLimit.address + 0x84))
+            {
+                log << "Camera.ZoomLimits disabled: unverified final distance update.\n";
+                return false;
+            }
+        }
         const std::size_t smoothCallOffset = dec2026Layout ? 0x194 : 0x32E;
         const std::size_t smoothReturnOffset = dec2026Layout ? 0x199 : 0x333;
         if (scanner.ResolveRelativeBranch(bridge.zoomRadiusUpdate.address + smoothCallOffset) != bridge.zoomRadiusSmoothDamp.address)
@@ -452,7 +474,8 @@ namespace SSMT::Tweaks::Genshin::CameraTweaks
             HookManager::Enable(targets);
             // 与现有 Hook 一样常驻进程；已启用的跳转必须始终拥有有效的代码存储。
             log << "Camera.ZoomLimits enabled: " << sites.size()
-                << " native limit/reset sites bypassed; final distance and manual ratio preserved.\n";
+                << " native limit/reset sites installed"
+                << (dec2026Layout ? " (including TickFinalDistance).\n" : ".\n");
             return true;
         }
         catch (const std::exception &error)
