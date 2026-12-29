@@ -21,6 +21,7 @@ namespace SSMT::Tweaks::Genshin
         ResolvedSymbol updateManualLocateRatio;
         ResolvedSymbol scriptedManualLocateRatio;
         ResolvedSymbol zoomDistanceLimit;
+        ResolvedSymbol zoomDistanceTick;
         ResolvedSymbol zoomRadiusUpdate;
         ResolvedSymbol zoomRadiusSmoothDamp;
         ResolvedSymbol zoomCollectAvatarState;

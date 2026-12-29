@@ -3,6 +3,7 @@
 #include "Core/SymbolResolver.h"
 #include "Games/Genshin/Features/CameraTweaks/CameraZoom.h"
 #include "Games/Genshin/Features/CameraTweaks/CharacterVisibility.h"
+#include "Games/Genshin/Features/FastTeamPage/FastTeamPage.h"
 #include "Games/Genshin/GenshinCameraBridge.h"
 #include "Games/Genshin/GenshinPatterns.h"
 
@@ -15,6 +16,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -152,7 +154,9 @@ namespace
 
         PatternScanner scanner(reinterpret_cast<HMODULE>(image.base));
         std::ostringstream out;
+        const auto flags = out.flags();
         scanner.DumpSections(out);
+        Check(out.flags() == flags, "DumpSections must preserve the caller's number format");
         const auto text = out.str();
         Check(text.find("VirtualSize=0x1234") != std::string::npos,
             "DumpSections must print section.Misc.VirtualSize");
@@ -375,6 +379,34 @@ namespace
             "Dec2026 SceneCameraFade detour must force xmm1=1.0f while preserving rcx");
     }
 
+    void TestTeamCountdown()
+    {
+        std::array<std::byte, 0x28> iterator{};
+        std::array<std::byte, 0x770> view{};
+        auto *owner = view.data();
+        FastTeamPage::AdvanceTeamCountdown(nullptr);
+        auto run = [&](std::int32_t phase, float duration, float elapsed, bool advance) {
+            std::memcpy(iterator.data() + 0x20, &phase, sizeof(phase));
+            std::memcpy(view.data() + 0x670, &duration, sizeof(duration));
+            std::memcpy(view.data() + 0x768, &elapsed, sizeof(elapsed));
+            auto expected = view;
+            if (advance) std::memcpy(expected.data() + 0x768, &duration, sizeof(duration));
+            const auto original = iterator;
+            FastTeamPage::AdvanceTeamCountdown(iterator.data());
+            Check(iterator == original && view == expected, "Unexpected team countdown state change");
+        };
+        run(1, 2, 0.25f, false);
+        std::memcpy(iterator.data() + 0x10, &owner, sizeof(owner));
+        run(0, 2, 0.25f, false);
+        run(-1, 2, 0.25f, false);
+        run(1, 2, 0.25f, true);
+        run(1, 2, 0, true);
+        run(1, 2, 2.5f, false);
+        run(1, 2, -1, false);
+        run(1, std::numeric_limits<float>::infinity(), 0, false);
+        run(1, 2, std::numeric_limits<float>::quiet_NaN(), false);
+    }
+
     void TestZoomDec2026DetourEncoding()
     {
         // Verify REX-prefixed movsd xmm8, xmm1 (InputRatio) and movsd xmm8, xmm7 (AdjustedRadius)
@@ -393,6 +425,12 @@ namespace
         const auto stub3 = MakeZoomClampDetour(preserve, 0x123456789ABCDEF0ULL);
         Check(stub3[0] == 0xFF && stub3[1] == 0x25,
             "PreserveManualRatio detour must skip store and jump directly to continuation");
+
+        const auto &tick = ZoomClampSitesDec2026.back();
+        const auto &moving = ZoomClampSitesDec2026[8];
+        Check(tick.function == ZoomFunction::DistanceTick && tick.pattern == moving.pattern &&
+              MakeZoomClampDetour(tick, 1234) == MakeZoomClampDetour(moving, 1234),
+            "Tick final distance must pass through the same radius as the moving update");
     }
 
     void TestRealExecutable(const std::filesystem::path &exePath)
@@ -433,6 +471,7 @@ namespace
         PatternScanner scanner(reinterpret_cast<HMODULE>(image.base));
         const auto base = scanner.BaseAddress();
 
+        std::size_t verified = 0;
         auto assertSymbol = [&](const char *name, const ResolvedSymbol &sym,
             std::uintptr_t expectedRva, ResolverKind expectedKind)
         {
@@ -446,6 +485,7 @@ namespace
             Check(sym.kind == expectedKind, name);
             Check(sym.validatedCandidates == 1, name);
             Check(sym.address - base == expectedRva, name);
+            ++verified;
         };
 
         // 1. CameraBridge (all features enabled)
@@ -493,6 +533,23 @@ namespace
         assertSymbol("UpdateManualLocateRatio", bridge.updateManualLocateRatio, 0x0AE6EA90, ResolverKind::Direct);
         assertSymbol("ScriptedManualLocateRatio", bridge.scriptedManualLocateRatio, 0x0AE6B290, ResolverKind::Direct);
         assertSymbol("ZoomDistanceLimit", bridge.zoomDistanceLimit, 0x0A448490, ResolverKind::Direct);
+        assertSymbol("ZoomDistanceTick", bridge.zoomDistanceTick, 0x0A4467D0, ResolverKind::Direct);
+        const auto tick = bridge.zoomDistanceTick.address;
+        Check(scanner.ResolveRelativeBranch(tick + 0x33D) == bridge.zoomRadiusUpdate.address &&
+              scanner.ResolveRelativeBranch(tick + 0x401) == scanner.ResolveRelativeBranch(bridge.zoomDistanceLimit.address + 0x84),
+            "Distance Tick must call the same radius update and minimum getter");
+        auto &writeback = image.base[tick - base + 0x42D];
+        writeback ^= 1;
+        Check(!ValidateZoomFunction(scanner, tick, ZoomFunction::DistanceTick),
+            "A different final distance store must reject the profile");
+        writeback ^= 1;
+        auto &call = image.base[tick - base + 0x33E];
+        call ^= 1;
+        std::ostringstream rejected;
+        Check(!InstallCameraZoomHooks(scanner, bridge, rejected) &&
+              rejected.str().find("unverified final distance update") != std::string::npos,
+            "An unrelated radius update must reject the whole zoom installation");
+        call ^= 1;
         assertSymbol("ZoomRadiusUpdate", bridge.zoomRadiusUpdate, 0x0A447E90, ResolverKind::Direct);
         assertSymbol("ZoomRadiusSmoothDamp", bridge.zoomRadiusSmoothDamp, 0x06F68680, ResolverKind::Direct);
         assertSymbol("ZoomCollectAvatarState", bridge.zoomCollectAvatarState, 0x0C0A6780, ResolverKind::Direct);
@@ -513,20 +570,32 @@ namespace
         assertSymbol("SetFrameCount", setFps, 0x004EBD70, ResolverKind::RelativeBranch);
         assertSymbol("SetSyncCount", setSync, 0x15100AF0, ResolverKind::RelativeBranch);
 
-        // 3. FastTeamPage (all 3 symbols verified)
+        // 旧版误识别的活动页面不再作为配队成功依据。
         const auto checkCanEnterLegacy = ResolveSymbol(scanner, Patterns::CheckCanEnter, ResolverKind::Direct);
         const auto checkCanEnterNov = ResolveSymbol(scanner, Patterns::CheckCanEnterNov2026, ResolverKind::Direct);
         Check(!checkCanEnterLegacy && checkCanEnterLegacy.candidates == 0 &&
               !checkCanEnterNov && checkCanEnterNov.candidates == 0,
             "Legacy/Nov2026 CheckCanEnter must not falsely match Dec2026");
         const auto checkCanEnter = ResolveSymbol(scanner, Patterns::CheckCanEnterDec2026, ResolverKind::Direct);
-        const auto openTeamPage = ResolveSymbol(scanner, Patterns::OpenTeamPageDec2026, ResolverKind::Direct);
+        const auto countdown = FastTeamPage::ResolveTeamCountdown(scanner, checkCanEnter.address);
         const auto openTeam = ResolveSymbol(scanner, Patterns::OpenTeamDec2026, ResolverKind::Direct);
         assertSymbol("CheckCanEnter", checkCanEnter, 0x100B16D0, ResolverKind::Direct);
-        assertSymbol("OpenTeamPage", openTeamPage, 0x0E041510, ResolverKind::Direct);
+        assertSymbol("TeamCountdown", countdown, 0x1010CD10, ResolverKind::Direct);
         assertSymbol("OpenTeam", openTeam, 0x0F7E31C0, ResolverKind::Direct);
+        Check(!FastTeamPage::ResolveTeamCountdown(scanner, openTeam.address),
+            "A countdown unrelated to the team entry condition must be rejected");
+        auto &entryCall = image.base[countdown.address - base + 0x195];
+        entryCall = 0xE9;
+        Check(!FastTeamPage::ResolveTeamCountdown(scanner, checkCanEnter.address),
+            "An unconditional jump must not be mistaken for the team condition call");
+        entryCall = 0xE8;
+        auto &timerStore = image.base[countdown.address - base + 0x127];
+        timerStore ^= 1;
+        Check(!FastTeamPage::ResolveTeamCountdown(scanner, checkCanEnter.address),
+            "A changed timer store must reject the countdown");
+        timerStore ^= 1;
 
-        std::cout << "REAL_EXE_AUDIT: ALL 23 SYMBOLS VERIFIED!\n";
+        std::cout << "REAL_EXE_AUDIT: " << verified << " symbol and layout checks passed (offline).\n";
     }
 }
 
@@ -534,12 +603,16 @@ int main(int argc, char **argv)
 {
     try
     {
+        // 离线扫描不应依赖用户目录，也不能向实机日志追加合成样本。
+        Check(SetEnvironmentVariableW(L"LOCALAPPDATA", L"") != FALSE,
+            "Failed to isolate the offline test process");
         TestDumpSectionsUsesVirtualSize();
         TestSymbolResolverFilteringAndNegatives();
         TestEventCameraDec2026Negatives();
         TestBlenderDec2026LayoutAndNegatives();
         TestZoomMixedProfileFailClosed();
         TestSceneFadeDec2026DetourExecution();
+        TestTeamCountdown();
         TestZoomDec2026DetourEncoding();
         std::cout << "SYNTHETIC_TESTS: PASS\n";
         if (argc >= 2)

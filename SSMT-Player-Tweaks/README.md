@@ -63,16 +63,34 @@ IFix 标志和输入/距离写回布局。
 完整重击流程尚未实机确认，不能视为该问题已解决。
 离线结果不能保证所有镜头状态或其他客户端均无额外限制；运行中新增的 IFix 替换也未验证。
 
+## 2026 年 12 月 B 服配队与距离复测
+
+旧的配队页面候选虽然唯一匹配，实机会打开常驻活动。该版只处理已开始等待的配队协程，
+继续帧只推进尚未完成的有效计时。首帧、取消、进入判断和最终页面分派仍由游戏完成。
+倒计时读写布局或进入判断调用关系不符时保留原流程。
+
+缩放在半径更新之后还会经过相机 Tick 中内联的最终限制。12 月布局另外验证
+`ZoomDistanceTick`、半径更新关系、最小距离来源和同一半径字段的写回，共 9 个函数、
+13 个位置。原有插值系数、碰撞和其他布局不受此改动影响。
+
+离线测试覆盖协程状态与错误目标拒绝，无法确认实际页面或最终画面。实机要分别测试
+大世界快捷键与菜单、受限状态、开阔地两个缩放端点、停止输入后的距离以及墙体碰撞。
+
 ## 局部验证
 
 从 native 仓库根目录构建：
 
 ```powershell
 cmake -S . -B build
-cmake --build build --config Release --target SSMT-Player-Tweaks CameraPolicyTests CameraZoomTests CharacterVisibilityTests --parallel
+cmake --build build --config Release --target SSMT-Player-Tweaks CameraPolicyTests CameraZoomTests CharacterVisibilityTests Dec2026MigrationTests --parallel
 ```
 
-运行 `build/SSMT-Player-Tweaks/Release/CameraPolicyTests.exe`，以及：
+运行 `build/SSMT-Player-Tweaks/Release/CameraPolicyTests.exe` 和同目录下的
+`Dec2026MigrationTests.exe`。后者无参数运行合成测试，也可传入匹配的 2026 年 12 月
+客户端样本做离线检查。扫描器构造时不访问用户日志，只有游戏启动入口显式向启动日志
+写入节信息。回归应确认调用方的数字格式保持不变，离线检查不会创建或更新实机日志。
+
+缩放测试需要独立的历史样本目录。
 
 ```text
 CameraZoomTests.exe <camera_zoom_limits_research 证据目录> [上述哈希对应的 YuanShen.exe]

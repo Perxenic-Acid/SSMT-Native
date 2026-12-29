@@ -1,21 +1,9 @@
 #include "PatternScanner.h"
 
 #include <stdexcept>
-#include <fstream>
-#include <filesystem>
 
 namespace SSMT::Tweaks
 {
-    std::ofstream get_log()
-    {
-        wchar_t localAppData[MAX_PATH]{};
-        const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
-        if (length == 0 || length >= MAX_PATH)
-            throw std::runtime_error("[get log: boom]");
-        const std::filesystem::path logPath = std::filesystem::path(localAppData) / L"SSMT4CachedFolder" / L"Logs" / L"SSMT-Player-Tweaks.log";
-        return std::ofstream(logPath, std::ios::app);
-    }
-
     PatternScanner::PatternScanner(HMODULE module)
         : module_(module),
           base_address_(reinterpret_cast<std::uintptr_t>(module)),
@@ -69,10 +57,6 @@ namespace SSMT::Tweaks
         if (executable_sections_.empty())
             throw std::runtime_error(
                 "PatternScanner: no executable code sections found.");
-
-        auto log = get_log();
-
-        DumpSections(log);
     }
 
     std::uintptr_t PatternScanner::BaseAddress() const
@@ -84,6 +68,7 @@ namespace SSMT::Tweaks
     {
         return image_size_;
     }
+
     void PatternScanner::DumpSections(std::ostream &output) const
     {
         const auto *dosHeader = reinterpret_cast<const IMAGE_DOS_HEADER *>(
@@ -95,6 +80,8 @@ namespace SSMT::Tweaks
         const IMAGE_SECTION_HEADER *sections =
             IMAGE_FIRST_SECTION(ntHeaders);
 
+        const auto flags = output.flags();
+        output << std::hex;
         for (WORD i = 0; i < ntHeaders->FileHeader.NumberOfSections; ++i)
         {
             const auto &section = sections[i];
@@ -109,7 +96,6 @@ namespace SSMT::Tweaks
             output
                 << name
                 << " VA=0x"
-                << std::hex
                 << section.VirtualAddress
                 << '\n'
 
@@ -129,6 +115,7 @@ namespace SSMT::Tweaks
                 << section.SizeOfRawData
                 << '\n';
         }
+        output.flags(flags);
     }
 
     std::uint8_t PatternScanner::HexDigit(char c)

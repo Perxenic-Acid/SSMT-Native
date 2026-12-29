@@ -115,6 +115,7 @@ target_include_directories(SSMT-Player-Tweaks PRIVATE
 
 add_executable(Dec2026MigrationTests
     Tests/Dec2026MigrationTests.cpp
+    Games/Genshin/Features/FastTeamPage/FastTeamPage.cpp
     Core/PatternScanner.cpp
     Core/SymbolResolver.cpp
     Core/HookManager.cpp
